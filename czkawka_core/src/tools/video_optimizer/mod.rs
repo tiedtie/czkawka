@@ -1,4 +1,5 @@
 pub mod core;
+mod encoding;
 #[cfg(test)]
 mod tests;
 pub mod traits;
@@ -9,52 +10,11 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+pub use self::encoding::{HardwareEncoder, NoiseReductionMethod, VideoCodec};
 use crate::common::model::FileEntry;
 use crate::common::tool_data::CommonToolData;
 use crate::common::traits::ResultEntry;
 use crate::flc;
-
-#[derive(Copy, Clone, Eq, PartialEq, Debug)]
-pub enum VideoCodec {
-    H264,
-    H265,
-    Av1,
-    Vp9,
-}
-
-impl VideoCodec {
-    pub const fn as_str(&self) -> &str {
-        match self {
-            Self::H264 => "libx264",
-            Self::H265 => "libx265",
-            Self::Av1 => "libaom-av1",
-            Self::Vp9 => "libvpx-vp9",
-        }
-    }
-
-    pub const fn as_ffprobe_codec_name(self) -> &'static str {
-        match self {
-            Self::H264 => "h264",
-            Self::H265 => "h265",
-            Self::Av1 => "av1",
-            Self::Vp9 => "vp9",
-        }
-    }
-}
-
-impl std::str::FromStr for VideoCodec {
-    type Err = String;
-
-    fn from_str(codec: &str) -> Result<Self, Self::Err> {
-        match codec.to_lowercase().as_str() {
-            "h264" | "libx264" => Ok(Self::H264),
-            "h265" | "hevc" | "libx265" => Ok(Self::H265),
-            "av1" | "libaom-av1" => Ok(Self::Av1),
-            "vp9" | "libvpx-vp9" => Ok(Self::Vp9),
-            _ => Err(flc!("core_unknown_codec", codec = codec)),
-        }
-    }
-}
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
 pub enum VideoCroppingMechanism {
@@ -79,21 +39,24 @@ impl std::str::FromStr for VideoOptimizerMode {
     }
 }
 
-#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub enum VideoOptimizerFixParams {
     VideoTranscode(VideoTranscodeFixParams),
     VideoCrop(VideoCropFixParams),
 }
 
-#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub struct VideoTranscodeFixParams {
     pub codec: VideoCodec,
+    pub hardware_encoder: HardwareEncoder,
     pub quality: u32,
     pub fail_if_not_smaller: bool,
     pub overwrite_original: bool,
-    pub limit_video_size: bool,
-    pub max_width: u32,
-    pub max_height: u32,
+    pub max_dimensions: Option<(u32, u32)>,
+    pub max_fps: Option<u32>,
+    pub noise_reduction: NoiseReductionMethod,
+    pub noise_reduction_strength: u32,
+    pub custom_ffmpeg_command: Option<String>,
 }
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
@@ -232,6 +195,7 @@ pub struct VideoTranscodeEntry {
     pub width: u32,
     pub height: u32,
     pub duration: f64,
+    pub bitrate: Option<u64>,
 
     #[serde(skip)] // Saving it to cache is bad idea, because cache can be moved to another locations
     pub thumbnail_path: Option<PathBuf>,
@@ -249,6 +213,7 @@ pub struct VideoCropEntry {
     pub height: u32,
     pub new_image_dimensions: (u32, u32, u32, u32),
     pub duration: f64,
+    pub bitrate: Option<u64>,
 
     #[serde(skip)] // Saving it to cache is bad idea, because cache can be moved to another locations
     pub thumbnail_path: Option<PathBuf>,
@@ -289,6 +254,7 @@ impl FileEntry {
             width: 0,
             height: 0,
             duration: 0.0,
+            bitrate: None,
             thumbnail_path: None,
         }
     }
@@ -304,6 +270,7 @@ impl FileEntry {
             height: 0,
             new_image_dimensions: (0, 0, 0, 0),
             duration: 0.0,
+            bitrate: None,
             thumbnail_path: None,
         }
     }

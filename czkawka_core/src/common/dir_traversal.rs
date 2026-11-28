@@ -17,7 +17,7 @@ use crate::common::directories::Directories;
 use crate::common::extensions::Extensions;
 use crate::common::items::ExcludedItems;
 use crate::common::model::{CheckingMethod, FileEntry, ToolType};
-use crate::common::progress_data::{CurrentStage, ProgressData};
+use crate::common::progress_data::{ProgressData, ToolStage};
 use crate::common::progress_stop_handler::{check_if_stop_received, prepare_thread_handler_common};
 use crate::common::tool_data::CommonToolData;
 use crate::flc;
@@ -44,13 +44,13 @@ pub struct DirTraversalBuilder<'b, F> {
     progress_sender: Option<&'b Sender<ProgressData>>,
     minimal_file_size: Option<u64>,
     maximal_file_size: Option<u64>,
-    checking_method: CheckingMethod,
     collect: Collect,
     recursive_search: bool,
     directories: Option<Directories>,
     excluded_items: Option<ExcludedItems>,
     extensions: Option<Extensions>,
     tool_type: ToolType,
+    checking_method: CheckingMethod,
 }
 
 #[derive(Debug)]
@@ -66,8 +66,8 @@ pub struct DirTraversal<'b, F> {
     extensions: Extensions,
     minimal_file_size: u64,
     maximal_file_size: u64,
-    checking_method: CheckingMethod,
     tool_type: ToolType,
+    checking_method: CheckingMethod,
     collect: Collect,
 }
 
@@ -85,7 +85,6 @@ impl DirTraversalBuilder<'_, ()> {
             root_files: Vec::new(),
             stop_flag: None,
             progress_sender: None,
-            checking_method: CheckingMethod::None,
             minimal_file_size: None,
             maximal_file_size: None,
             collect: Collect::Files,
@@ -94,6 +93,7 @@ impl DirTraversalBuilder<'_, ()> {
             extensions: None,
             excluded_items: None,
             tool_type: ToolType::None,
+            checking_method: CheckingMethod::None,
         }
     }
 }
@@ -122,11 +122,6 @@ impl<'b, F> DirTraversalBuilder<'b, F> {
         self
     }
 
-    pub(crate) fn checking_method(mut self, checking_method: CheckingMethod) -> Self {
-        self.checking_method = checking_method;
-        self
-    }
-
     pub(crate) fn minimal_file_size(mut self, minimal_file_size: u64) -> Self {
         self.minimal_file_size = Some(minimal_file_size);
         self
@@ -139,6 +134,13 @@ impl<'b, F> DirTraversalBuilder<'b, F> {
 
     pub(crate) fn collect(mut self, collect: Collect) -> Self {
         self.collect = collect;
+        self
+    }
+
+    /// Lets a tool tag the file-collecting stage with its checking method, so the
+    /// progress label can read e.g. "Scanning size of N file" instead of the generic text.
+    pub(crate) fn checking_method(mut self, checking_method: CheckingMethod) -> Self {
+        self.checking_method = checking_method;
         self
     }
 
@@ -159,8 +161,8 @@ impl<'b, F> DirTraversalBuilder<'b, F> {
             maximal_file_size: self.maximal_file_size,
             minimal_file_size: self.minimal_file_size,
             collect: self.collect,
-            checking_method: self.checking_method,
             tool_type: self.tool_type,
+            checking_method: self.checking_method,
         }
     }
 
@@ -171,7 +173,6 @@ impl<'b, F> DirTraversalBuilder<'b, F> {
             root_files: self.root_files,
             stop_flag: self.stop_flag.expect("Stop flag must be always initialized"),
             progress_sender: self.progress_sender,
-            checking_method: self.checking_method,
             minimal_file_size: self.minimal_file_size.unwrap_or(0),
             maximal_file_size: self.maximal_file_size.unwrap_or(u64::MAX),
             collect: self.collect,
@@ -180,6 +181,7 @@ impl<'b, F> DirTraversalBuilder<'b, F> {
             extensions: self.extensions.unwrap_or_default(),
             recursive_search: self.recursive_search,
             tool_type: self.tool_type,
+            checking_method: self.checking_method,
         }
     }
 }
@@ -204,6 +206,14 @@ fn entry_type(file_type: FileType) -> EntryType {
     }
 }
 
+fn has_valid_utf8_path(path: &Path, warnings: &mut Vec<String>) -> bool {
+    if path.to_str().is_some() {
+        return true;
+    }
+    warnings.push(flc!("core_skipping_non_utf8_path", path = path.to_string_lossy().to_string()));
+    false
+}
+
 impl<F, T> DirTraversal<'_, F>
 where
     F: Fn(&FileEntry) -> T,
@@ -220,7 +230,12 @@ where
         let mut folders_to_check: Vec<PathBuf> = self.root_dirs.clone();
         let mut files_to_check: Vec<PathBuf> = self.root_files.clone();
 
-        let progress_handler = prepare_thread_handler_common(self.progress_sender, CurrentStage::CollectingFiles, 0, (self.tool_type, self.checking_method), 0);
+        let collect_stage = if self.tool_type == ToolType::EmptyFolders {
+            ToolStage::CollectingFolders
+        } else {
+            ToolStage::CollectingFiles(self.checking_method)
+        };
+        let progress_handler = prepare_thread_handler_common(self.progress_sender, collect_stage, 0, 0);
 
         let DirTraversal {
             collect,
@@ -251,6 +266,7 @@ where
                         &mut file_results,
                         &extensions,
                         &excluded_items,
+                        &directories,
                         minimal_file_size,
                         maximal_file_size,
                     );
@@ -267,7 +283,7 @@ where
                 }
             }
         }
-        file_results.sort_by_cached_key(|fe| fe.path.to_string_lossy().to_string());
+        file_results.sort_by_cached_key(|fe| fe.path.to_str().expect("path validated as UTF-8 while collecting file entries").to_owned());
         for fe in file_results {
             let key = (self.group_by)(&fe);
             grouped_file_entries.entry(key).or_default().push(fe);
@@ -349,7 +365,7 @@ where
             for (segment, warnings, mut fe_result) in segments {
                 folders_to_check.extend(segment);
                 all_warnings.extend(warnings);
-                fe_result.sort_by_cached_key(|fe| fe.path.to_string_lossy().to_string());
+                fe_result.sort_by_cached_key(|fe| fe.path.to_str().expect("path validated as UTF-8 while collecting file entries").to_owned());
                 for fe in fe_result {
                     let key = (self.group_by)(&fe);
                     grouped_file_entries.entry(key).or_default().push(fe);
@@ -389,6 +405,10 @@ fn process_file_in_file_mode(
         return;
     }
 
+    if directories.is_excluded_file(&current_file_name) {
+        return;
+    }
+
     #[cfg(target_family = "unix")]
     if directories.exclude_other_filesystems() {
         match directories.is_on_other_filesystems(&current_file_name) {
@@ -404,6 +424,10 @@ fn process_file_in_file_mode(
     let Some(metadata) = common_get_metadata_dir(entry_data, warnings, &current_file_name) else {
         return;
     };
+
+    if !has_valid_utf8_path(&current_file_name, warnings) {
+        return;
+    }
 
     if (minimal_file_size..=maximal_file_size).contains(&metadata.len()) {
         // Creating new file entry
@@ -425,6 +449,7 @@ fn process_file_in_file_mode_path_check(
     fe_result: &mut Vec<FileEntry>,
     extensions: &Extensions,
     excluded_items: &ExcludedItems,
+    directories: &Directories,
     minimal_file_size: u64,
     maximal_file_size: u64,
 ) {
@@ -435,7 +460,18 @@ fn process_file_in_file_mode_path_check(
         return;
     }
 
+    if directories.is_excluded_file(path) {
+        return;
+    }
+    if directories.is_excluded_item_in_dir(path) {
+        return;
+    }
+
     if excluded_items.is_excluded(path) {
+        return;
+    }
+
+    if !has_valid_utf8_path(path, warnings) {
         return;
     }
 
@@ -451,6 +487,7 @@ fn process_file_in_file_mode_path_check(
     }
 }
 
+#[cfg_attr(target_family = "windows", expect(clippy::needless_pass_by_ref_mut))]
 fn process_dir_in_file_symlink_mode(
     recursive_search: bool,
     entry_data: &DirEntry,
@@ -464,7 +501,7 @@ fn process_dir_in_file_symlink_mode(
     }
 
     let dir_path = entry_data.path();
-    if directories.is_excluded(&dir_path) {
+    if directories.is_excluded_dir(&dir_path) {
         return;
     }
 
@@ -520,6 +557,10 @@ fn process_symlink_in_symlink_mode(
         return;
     };
 
+    if !has_valid_utf8_path(&current_file_name, warnings) {
+        return;
+    }
+
     // Creating new file entry
     let fe: FileEntry = FileEntry {
         size: metadata.len(),
@@ -545,6 +586,10 @@ fn process_symlink_in_symlink_mode_path_check(
     }
 
     if excluded_items.is_excluded(path) {
+        return;
+    }
+
+    if !has_valid_utf8_path(path, warnings) {
         return;
     }
 
@@ -664,7 +709,6 @@ mod tests {
     use std::{fs, io};
 
     use indexmap::IndexSet;
-    use tempfile::TempDir;
 
     use super::*;
     use crate::common::tool_data::*;
@@ -688,24 +732,48 @@ mod tests {
     static NOW: std::sync::LazyLock<SystemTime> = std::sync::LazyLock::new(|| SystemTime::UNIX_EPOCH + Duration::new(100, 0));
     const CONTENT: &[u8; 1] = b"a";
 
-    fn create_files(dir: &TempDir) -> io::Result<(PathBuf, PathBuf, PathBuf)> {
-        let (src, hard, other) = (dir.path().join("a"), dir.path().join("b"), dir.path().join("c"));
+    fn normalize_path(item: &Path) -> PathBuf {
+        let canonicalized = if cfg!(windows) {
+            // Only canonicalize if it's not a network path
+            // This can be done by checking if path starts with \\?\UNC\
+            if let Ok(dir_can) = item.canonicalize()
+                && let Some(dir_can_str) = dir_can.to_string_lossy().strip_prefix(r"\\?\")
+                && dir_can_str.chars().nth(1) == Some(':')
+            {
+                PathBuf::from(dir_can_str)
+            } else {
+                item.to_path_buf()
+            }
+        } else {
+            if let Ok(dir) = item.canonicalize() { dir } else { item.to_path_buf() }
+        };
+
+        #[cfg(target_family = "windows")]
+        return crate::common::normalize_windows_path(&canonicalized);
+        #[cfg(not(target_family = "windows"))]
+        return canonicalized;
+    }
+
+    fn create_files(dir: &Path) -> io::Result<(PathBuf, PathBuf, PathBuf)> {
+        let (src, hard, other_file) = (dir.join("a"), dir.join("b"), dir.join("c"));
 
         let mut file = File::create(&src)?;
         file.write_all(CONTENT)?;
         fs::hard_link(&src, &hard)?;
         file.set_modified(*NOW)?;
 
-        let mut file = File::create(&other)?;
+        let mut file = File::create(&other_file)?;
         file.write_all(CONTENT)?;
         file.set_modified(*NOW)?;
-        Ok((src, hard, other))
+
+        Ok((normalize_path(&src), normalize_path(&hard), normalize_path(&other_file)))
     }
 
     #[test]
     fn test_traversal() -> io::Result<()> {
         let dir = tempfile::Builder::new().tempdir()?;
-        let (src, hard, other) = create_files(&dir)?;
+        let dir_path = normalize_path(dir.path());
+        let (src, hard, other_file) = create_files(&dir_path)?;
         let secs = NOW.duration_since(SystemTime::UNIX_EPOCH).expect("Cannot fail calculating duration since epoch").as_secs();
 
         let mut common_data = CommonToolData::new(ToolType::SimilarImages);
@@ -724,6 +792,252 @@ mod tests {
                 grouped_file_entries,
             } => {
                 let actual: IndexSet<_> = grouped_file_entries.into_values().flatten().collect();
+                assert_eq!(
+                    IndexSet::from([
+                        FileEntry {
+                            path: normalize_path(&src),
+                            size: 1,
+                            modified_date: secs,
+                        },
+                        FileEntry {
+                            path: normalize_path(&hard),
+                            size: 1,
+                            modified_date: secs,
+                        },
+                        FileEntry {
+                            path: normalize_path(&other_file),
+                            size: 1,
+                            modified_date: secs,
+                        },
+                    ]),
+                    actual
+                );
+            }
+            DirTraversalResult::Stopped => {
+                panic!("Expect SuccessFiles.");
+            }
+        }
+        Ok(())
+    }
+
+    fn create_temp_structure(dir: &Path) -> io::Result<(PathBuf, PathBuf, PathBuf)> {
+        let global_file = dir.join("global_file.txt");
+        let other_dir = dir.join("other_file");
+        fs::create_dir_all(&other_dir)?;
+        let other_file = other_dir.join("other_file.txt");
+
+        let mut f = File::create(&global_file)?;
+        f.write_all(b"global_file")?;
+        f.set_modified(*NOW)?;
+
+        let mut f2 = File::create(&other_file)?;
+        f2.write_all(b"other_file")?;
+        f2.set_modified(*NOW)?;
+
+        let global_file = normalize_path(&global_file);
+        let other_file = normalize_path(&other_file);
+        let other_dir = normalize_path(&other_dir);
+
+        Ok((global_file, other_file, other_dir))
+    }
+
+    fn run_traversal(common_data: &CommonToolData) -> Vec<FileEntry> {
+        match DirTraversalBuilder::new()
+            .group_by(|_fe| ())
+            .stop_flag(&Arc::default())
+            .common_data(common_data)
+            .build()
+            .run()
+        {
+            DirTraversalResult::SuccessFiles { grouped_file_entries, .. } => grouped_file_entries.into_values().flatten().collect(),
+            DirTraversalResult::Stopped => panic!("Expect SuccessFiles."),
+        }
+    }
+
+    #[test]
+    #[expect(clippy::needless_for_each)]
+    fn test_traversal_with_and_without_excluded_dir() -> io::Result<()> {
+        let dir = tempfile::Builder::new().tempdir()?;
+        let dir_path = dir.path().to_path_buf();
+        let dir_path = normalize_path(&dir_path);
+        let (global_file, other_file, other_dir) = create_temp_structure(&dir_path)?;
+        let secs = NOW.duration_since(SystemTime::UNIX_EPOCH).expect("Cannot fail calculating duration since epoch").as_secs();
+
+        let mut common_data = CommonToolData::new(ToolType::SimilarImages);
+        common_data.directories.set_included_paths([dir.path().to_owned()].to_vec());
+        common_data.set_minimal_file_size(0);
+
+        let mut actual: Vec<_> = run_traversal(&common_data);
+        actual.iter_mut().for_each(|e| e.path = normalize_path(&e.path));
+        assert_eq!(2, actual.len());
+        assert!(actual.contains(&FileEntry {
+            path: global_file.clone(),
+            size: 11,
+            modified_date: secs
+        }));
+        assert!(actual.contains(&FileEntry {
+            path: other_file.clone(),
+            size: 10,
+            modified_date: secs
+        }));
+
+        let mut common_data2 = CommonToolData::new(ToolType::SimilarImages);
+        common_data2.directories.set_included_paths([dir.path().to_owned()].to_vec());
+        common_data2.directories.set_excluded_paths([other_dir].to_vec());
+        common_data2.set_minimal_file_size(0);
+
+        let mut actual: Vec<_> = run_traversal(&common_data2);
+        actual.iter_mut().for_each(|e| e.path = normalize_path(&e.path));
+        assert_eq!(1, actual.len());
+        assert!(actual.contains(&FileEntry {
+            path: global_file.clone(),
+            size: 11,
+            modified_date: secs
+        }));
+
+        let mut common_data3 = CommonToolData::new(ToolType::SimilarImages);
+        common_data3.directories.set_included_paths([dir.path().to_owned()].to_vec());
+        common_data3.directories.set_excluded_paths([other_file.clone()].to_vec());
+        common_data3.set_minimal_file_size(0);
+
+        let mut actual: Vec<_> = run_traversal(&common_data3);
+        actual.iter_mut().for_each(|e| e.path = normalize_path(&e.path));
+        assert_eq!(1, actual.len());
+        assert!(actual.contains(&FileEntry {
+            path: global_file.clone(),
+            size: 11,
+            modified_date: secs
+        }));
+
+        let mut common_data4 = CommonToolData::new(ToolType::SimilarImages);
+        common_data4.directories.set_included_paths([global_file.clone()].to_vec());
+        common_data4.set_minimal_file_size(0);
+
+        let mut actual: Vec<_> = run_traversal(&common_data4);
+        actual.iter_mut().for_each(|e| e.path = normalize_path(&e.path));
+        assert_eq!(1, actual.len());
+        assert!(actual.contains(&FileEntry {
+            path: global_file.clone(),
+            size: 11,
+            modified_date: secs
+        }));
+
+        let mut common_data5 = CommonToolData::new(ToolType::SimilarImages);
+        common_data5.directories.set_included_paths([global_file.clone(), other_file.clone()].to_vec());
+        common_data5.set_minimal_file_size(0);
+
+        let mut actual: Vec<_> = run_traversal(&common_data5);
+        actual.iter_mut().for_each(|e| e.path = normalize_path(&e.path));
+        assert_eq!(2, actual.len());
+        assert!(actual.contains(&FileEntry {
+            path: global_file.clone(),
+            size: 11,
+            modified_date: secs
+        }));
+        assert!(actual.contains(&FileEntry {
+            path: other_file.clone(),
+            size: 10,
+            modified_date: secs
+        }));
+
+        // Other file should be excluded by optimizer, but it works even without it, so we can keep this test, but can be removed if it will start to fail
+        let mut common_data6 = CommonToolData::new(ToolType::SimilarImages);
+        common_data6.directories.set_included_paths([global_file.clone(), other_file.clone()].to_vec());
+        common_data6.directories.set_excluded_paths([other_file].to_vec());
+        common_data6.set_minimal_file_size(0);
+
+        let mut actual: Vec<_> = run_traversal(&common_data6);
+        actual.iter_mut().for_each(|e| e.path = normalize_path(&e.path));
+        assert_eq!(1, actual.len());
+        assert!(actual.contains(&FileEntry {
+            path: global_file,
+            size: 11,
+            modified_date: secs
+        }));
+
+        // This test is invalid - other dir should be removed by optimizer
+        // let mut common_data7 = CommonToolData::new(ToolType::SimilarImages);
+        // common_data7.directories.set_included_paths([other_file.clone()].to_vec());
+        // common_data7.directories.set_excluded_paths([other_dir.clone()].to_vec());
+        // common_data7.set_minimal_file_size(0);
+        //
+        // let actual: IndexSet<_> = run_traversal(&common_data7).into_iter().collect();
+        // assert_eq!(0, actual.len());
+
+        Ok(())
+    }
+
+    #[cfg(target_family = "unix")]
+    #[test]
+    fn test_traversal_group_by_inode() -> io::Result<()> {
+        let dir = tempfile::Builder::new().tempdir()?;
+        let dir_path = normalize_path(dir.path());
+        let (src, _, other) = create_files(&dir_path)?;
+        let secs = NOW.duration_since(SystemTime::UNIX_EPOCH).expect("Cannot fail calculating duration since epoch").as_secs();
+
+        let mut common_data = CommonToolData::new(ToolType::SimilarImages);
+        common_data.directories.set_included_paths([dir.path().to_owned()].to_vec());
+        common_data.set_minimal_file_size(0);
+
+        match DirTraversalBuilder::new()
+            .group_by(inode)
+            .stop_flag(&Arc::default())
+            .common_data(&common_data)
+            .build()
+            .run()
+        {
+            DirTraversalResult::SuccessFiles {
+                warnings: _,
+                grouped_file_entries,
+            } => {
+                let actual: IndexSet<_> = grouped_file_entries.into_iter().flat_map(take_1_per_inode).collect();
+                assert_eq!(
+                    IndexSet::from([
+                        FileEntry {
+                            path: normalize_path(&src),
+                            size: 1,
+                            modified_date: secs,
+                        },
+                        FileEntry {
+                            path: normalize_path(&other),
+                            size: 1,
+                            modified_date: secs,
+                        },
+                    ]),
+                    actual
+                );
+            }
+            DirTraversalResult::Stopped => {
+                panic!("Expect SuccessFiles.");
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(target_family = "windows")]
+    #[test]
+    fn test_traversal_group_by_inode() -> io::Result<()> {
+        let dir = tempfile::Builder::new().tempdir()?;
+        let dir_path = normalize_path(dir.path());
+        let (src, hard, other) = create_files(&dir_path)?;
+        let secs = NOW.duration_since(SystemTime::UNIX_EPOCH).expect("Cannot fail duration from epoch").as_secs();
+
+        let mut common_data = CommonToolData::new(ToolType::SimilarImages);
+        common_data.directories.set_included_paths(vec![dir_path]);
+        common_data.set_minimal_file_size(0);
+
+        match DirTraversalBuilder::new()
+            .group_by(inode)
+            .stop_flag(&Arc::default())
+            .common_data(&common_data)
+            .build()
+            .run()
+        {
+            DirTraversalResult::SuccessFiles {
+                warnings: _,
+                grouped_file_entries,
+            } => {
+                let actual: IndexSet<_> = grouped_file_entries.into_iter().flat_map(take_1_per_inode).collect();
                 assert_eq!(
                     IndexSet::from([
                         FileEntry {
@@ -754,98 +1068,29 @@ mod tests {
 
     #[cfg(target_family = "unix")]
     #[test]
-    fn test_traversal_group_by_inode() -> io::Result<()> {
+    fn test_traversal_skips_non_utf8_path() -> io::Result<()> {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+
         let dir = tempfile::Builder::new().tempdir()?;
-        let (src, _, other) = create_files(&dir)?;
-        let secs = NOW.duration_since(SystemTime::UNIX_EPOCH).expect("Cannot fail calculating duration since epoch").as_secs();
+        let dir_path = normalize_path(dir.path());
+
+        let valid_file = dir_path.join("valid.txt");
+        fs::write(&valid_file, CONTENT)?;
+
+        let invalid_name = OsStr::from_bytes(b"invalid_\xFF_name.txt");
+        let invalid_file = dir_path.join(invalid_name);
+        fs::write(&invalid_file, CONTENT)?;
 
         let mut common_data = CommonToolData::new(ToolType::SimilarImages);
         common_data.directories.set_included_paths([dir.path().to_owned()].to_vec());
         common_data.set_minimal_file_size(0);
 
-        match DirTraversalBuilder::new()
-            .group_by(inode)
-            .stop_flag(&Arc::default())
-            .common_data(&common_data)
-            .build()
-            .run()
-        {
-            DirTraversalResult::SuccessFiles {
-                warnings: _,
-                grouped_file_entries,
-            } => {
-                let actual: IndexSet<_> = grouped_file_entries.into_iter().flat_map(take_1_per_inode).collect();
-                assert_eq!(
-                    IndexSet::from([
-                        FileEntry {
-                            path: src,
-                            size: 1,
-                            modified_date: secs,
-                        },
-                        FileEntry {
-                            path: other,
-                            size: 1,
-                            modified_date: secs,
-                        },
-                    ]),
-                    actual
-                );
-            }
-            DirTraversalResult::Stopped => {
-                panic!("Expect SuccessFiles.");
-            }
-        }
-        Ok(())
-    }
+        let actual = run_traversal(&common_data);
 
-    #[cfg(target_family = "windows")]
-    #[test]
-    fn test_traversal_group_by_inode() -> io::Result<()> {
-        let dir = tempfile::Builder::new().tempdir()?;
-        let (src, hard, other) = create_files(&dir)?;
-        let secs = NOW.duration_since(SystemTime::UNIX_EPOCH).expect("Cannot fail duration from epoch").as_secs();
+        assert_eq!(actual.len(), 1, "Only the valid UTF-8 named file should be collected");
+        assert_eq!(actual[0].path.file_name(), Some(OsStr::new("valid.txt")));
 
-        let mut common_data = CommonToolData::new(ToolType::SimilarImages);
-        common_data.directories.set_included_paths([dir.path().to_owned()].to_vec());
-        common_data.set_minimal_file_size(0);
-
-        match DirTraversalBuilder::new()
-            .group_by(inode)
-            .stop_flag(&Arc::default())
-            .common_data(&common_data)
-            .build()
-            .run()
-        {
-            DirTraversalResult::SuccessFiles {
-                warnings: _,
-                grouped_file_entries,
-            } => {
-                let actual: IndexSet<_> = grouped_file_entries.into_iter().flat_map(take_1_per_inode).collect();
-                assert_eq!(
-                    IndexSet::from([
-                        FileEntry {
-                            path: src,
-                            size: 1,
-                            modified_date: secs,
-                        },
-                        FileEntry {
-                            path: hard,
-                            size: 1,
-                            modified_date: secs,
-                        },
-                        FileEntry {
-                            path: other,
-                            size: 1,
-                            modified_date: secs,
-                        },
-                    ]),
-                    actual
-                );
-            }
-            _ => {
-                panic!("Expect SuccessFiles.");
-            }
-        };
         Ok(())
     }
 }

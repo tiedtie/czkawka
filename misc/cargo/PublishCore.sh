@@ -1,5 +1,5 @@
 #!/bin/bash
-NUMBER="11.0.0"
+NUMBER="12.0.2"
 CZKAWKA_PATH="/home/rafal"
 
 cd "$CZKAWKA_PATH"

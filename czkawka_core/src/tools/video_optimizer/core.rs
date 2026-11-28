@@ -12,9 +12,9 @@ use crate::common::cache::{load_and_split_cache_generalized_by_path, save_and_co
 use crate::common::config_cache_path::get_config_cache_path;
 use crate::common::dir_traversal::{DirTraversalBuilder, DirTraversalResult};
 use crate::common::model::{ToolType, WorkContinueStatus};
-use crate::common::progress_data::{CurrentStage, ProgressData};
+use crate::common::progress_data::{ProgressData, ToolStage, VideoOptimizerStage};
 use crate::common::progress_stop_handler::{check_if_stop_received, prepare_thread_handler_common};
-use crate::common::tool_data::{CommonData, CommonToolData};
+use crate::common::tool_data::CommonToolData;
 use crate::common::video_utils::{VIDEO_THUMBNAILS_SUBFOLDER, generate_thumbnail};
 use crate::tools::video_optimizer::{
     Info, VideoCropEntry, VideoCropParams, VideoCropSingleFixParams, VideoOptimizer, VideoOptimizerFixParams, VideoOptimizerParameters, VideoTranscodeEntry, VideoTranscodeParams,
@@ -100,9 +100,8 @@ impl VideoOptimizer {
 
         let progress_handler = prepare_thread_handler_common(
             progress_sender,
-            CurrentStage::VideoOptimizerProcessingVideos,
+            ToolStage::VideoOptimizer(VideoOptimizerStage::ProcessingVideos),
             non_cached_files_to_check.len(),
-            self.get_test_type(),
             non_cached_files_to_check.values().map(|entry| entry.size).sum(),
         );
 
@@ -154,9 +153,8 @@ impl VideoOptimizer {
 
         let progress_handler = prepare_thread_handler_common(
             progress_sender,
-            CurrentStage::VideoOptimizerProcessingVideos,
+            ToolStage::VideoOptimizer(VideoOptimizerStage::ProcessingVideos),
             non_cached_files_to_check.len(),
-            self.get_test_type(),
             non_cached_files_to_check.values().map(|entry| entry.size).sum(),
         );
 
@@ -199,15 +197,10 @@ impl VideoOptimizer {
 
     #[fun_time(message = "create_transcode_thumbnails", level = "debug")]
     fn create_transcode_thumbnails(&mut self, progress_sender: Option<&Sender<ProgressData>>, stop_flag: &Arc<AtomicBool>, params: &VideoTranscodeParams) -> WorkContinueStatus {
-        if !params.generate_thumbnails {
-            return WorkContinueStatus::Continue;
-        }
-
         let progress_handler = prepare_thread_handler_common(
             progress_sender,
-            CurrentStage::VideoOptimizerCreatingThumbnails,
+            ToolStage::VideoOptimizer(VideoOptimizerStage::CreatingThumbnails),
             self.video_transcode_result_entries.len(),
-            self.get_test_type(),
             0,
         );
 
@@ -243,9 +236,14 @@ impl VideoOptimizer {
                     thumbnail_video_percentage_from_start,
                     generate_grid_instead_of_single,
                     thumbnail_grid_tiles_per_side,
+                    params.generate_thumbnails,
                 ) {
-                    Ok(thumbnail_path) => {
+                    Ok(Some(thumbnail_path)) => {
                         entry.thumbnail_path = Some(thumbnail_path);
+                        progress_handler.increase_items(1);
+                        Some(None)
+                    }
+                    Ok(None) => {
                         progress_handler.increase_items(1);
                         Some(None)
                     }
@@ -271,16 +269,11 @@ impl VideoOptimizer {
 
     #[fun_time(message = "create_crop_thumbnails", level = "debug")]
     fn create_crop_thumbnails(&mut self, progress_sender: Option<&Sender<ProgressData>>, stop_flag: &Arc<AtomicBool>, params: &VideoCropParams) -> WorkContinueStatus {
-        if !params.generate_thumbnails {
-            return WorkContinueStatus::Continue;
-        }
-
         let progress_handler = prepare_thread_handler_common(
             progress_sender,
-            CurrentStage::VideoOptimizerCreatingThumbnails,
+            ToolStage::VideoOptimizer(VideoOptimizerStage::CreatingThumbnails),
             self.video_crop_result_entries.len(),
-            self.get_test_type(),
-            self.video_crop_result_entries.iter().map(|e| e.size).sum(),
+            0,
         );
 
         let Some(config_cache_path) = get_config_cache_path() else {
@@ -315,11 +308,16 @@ impl VideoOptimizer {
                     thumbnail_video_percentage_from_start,
                     generate_grid_instead_of_single,
                     thumbnail_grid_tiles_per_side,
+                    params.generate_thumbnails,
                 );
 
                 match result {
-                    Ok(thumbnail_path) => {
+                    Ok(Some(thumbnail_path)) => {
                         entry.thumbnail_path = Some(thumbnail_path);
+                        progress_handler.increase_items(1);
+                        Some(None)
+                    }
+                    Ok(None) => {
                         progress_handler.increase_items(1);
                         Some(None)
                     }
@@ -384,7 +382,7 @@ impl VideoOptimizer {
                             return None;
                         }
 
-                        match process_video(stop_flag, &entry.path.to_string_lossy(), entry.size, video_transcode_params) {
+                        match process_video(stop_flag, &entry.path.to_string_lossy(), entry.size, &video_transcode_params) {
                             Ok(_new_size) => Some(None),
                             Err(e) => Some(Some(flc!("core_failed_to_optimize_video", file = entry.path.to_string_lossy(), reason = e))),
                         }

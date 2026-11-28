@@ -6,8 +6,12 @@ use std::time::Instant;
 use crossbeam_channel::Sender;
 use fun_time::fun_time;
 
-use crate::common::consts::{AUDIO_FILES_EXTENSIONS, IMAGE_RS_BROKEN_FILES_EXTENSIONS, PDF_FILES_EXTENSIONS, VIDEO_FILES_EXTENSIONS, ZIP_FILES_EXTENSIONS};
-use crate::common::ffmpeg_utils::check_if_ffprobe_ffmpeg_exists;
+use crate::common::consts::{
+    AUDIO_FILES_CONTENT_EXTENSIONS, BZ2_FILES_EXTENSIONS, FONT_FILES_EXTENSIONS, GZ_FILES_EXTENSIONS, IMAGE_RS_BROKEN_FILES_EXTENSIONS, JSON_FILES_EXTENSIONS,
+    PDF_FILES_EXTENSIONS, SEVENZ_FILES_EXTENSIONS, SVG_FILES_EXTENSIONS, TAR_FILES_EXTENSIONS, TOML_FILES_EXTENSIONS, VIDEO_FILES_EXTENSIONS, XML_FILES_EXTENSIONS,
+    XZ_FILES_EXTENSIONS, YAML_FILES_EXTENSIONS, ZIP_FILES_EXTENSIONS, ZST_FILES_EXTENSIONS,
+};
+use crate::common::ffmpeg_utils::ensure_ffmpeg_programs_available;
 use crate::common::model::WorkContinueStatus;
 use crate::common::progress_data::ProgressData;
 use crate::common::tool_data::{CommonData, CommonToolData, DeleteItemType, DeleteMethod};
@@ -23,25 +27,48 @@ impl Search for BrokenFiles {
         let start_time = Instant::now();
 
         let () = (|| {
-            if self.params.checked_types.contains(CheckedTypes::VIDEO) && !check_if_ffprobe_ffmpeg_exists() {
-                self.common_data.text_messages.critical = Some(flc!("core_ffmpeg_not_found"));
-                #[cfg(target_os = "windows")]
-                self.common_data.text_messages.errors.push(flc!("core_ffmpeg_not_found_windows"));
+            let video_types = CheckedTypes::VIDEO_FFPROBE | CheckedTypes::VIDEO_FFMPEG;
+            if self.params.checked_types.intersects(video_types) && !ensure_ffmpeg_programs_available(&mut self.common_data.text_messages) {
                 return;
             }
 
-            let extension_types = [
+            let simple_mappings: &[(CheckedTypes, &[&str])] = &[
                 (CheckedTypes::PDF, PDF_FILES_EXTENSIONS),
-                (CheckedTypes::AUDIO, AUDIO_FILES_EXTENSIONS),
-                (CheckedTypes::ARCHIVE, ZIP_FILES_EXTENSIONS),
+                (CheckedTypes::AUDIO, AUDIO_FILES_CONTENT_EXTENSIONS),
                 (CheckedTypes::IMAGE, IMAGE_RS_BROKEN_FILES_EXTENSIONS),
-                (CheckedTypes::VIDEO, VIDEO_FILES_EXTENSIONS),
             ];
-            let extensions = extension_types
-                .into_iter()
+            let mut extensions: Vec<&str> = simple_mappings
+                .iter()
                 .filter(|(checked_type, _)| self.get_params().checked_types.contains(*checked_type))
-                .flat_map(|(_, exts)| exts.to_vec())
-                .collect::<Vec<&str>>();
+                .flat_map(|(_, exts)| exts.iter().copied())
+                .collect();
+
+            // Archive covers all supported compression/archive formats
+            if self.get_params().checked_types.contains(CheckedTypes::ARCHIVE) {
+                extensions.extend_from_slice(ZIP_FILES_EXTENSIONS);
+                extensions.extend_from_slice(SEVENZ_FILES_EXTENSIONS);
+                extensions.extend_from_slice(GZ_FILES_EXTENSIONS);
+                extensions.extend_from_slice(TAR_FILES_EXTENSIONS);
+                extensions.extend_from_slice(ZST_FILES_EXTENSIONS);
+                extensions.extend_from_slice(BZ2_FILES_EXTENSIONS);
+                extensions.extend_from_slice(XZ_FILES_EXTENSIONS);
+            }
+
+            if self.get_params().checked_types.contains(CheckedTypes::FONT) {
+                extensions.extend_from_slice(FONT_FILES_EXTENSIONS);
+            }
+
+            if self.get_params().checked_types.contains(CheckedTypes::MARKUP) {
+                extensions.extend_from_slice(JSON_FILES_EXTENSIONS);
+                extensions.extend_from_slice(XML_FILES_EXTENSIONS);
+                extensions.extend_from_slice(TOML_FILES_EXTENSIONS);
+                extensions.extend_from_slice(YAML_FILES_EXTENSIONS);
+                extensions.extend_from_slice(SVG_FILES_EXTENSIONS);
+            }
+
+            if self.get_params().checked_types.intersects(video_types) {
+                extensions.extend_from_slice(VIDEO_FILES_EXTENSIONS);
+            }
 
             if extensions.is_empty() {
                 self.common_data.text_messages.critical = Some(flc!("core_needs_to_set_at_least_one_broken_option"));
@@ -88,7 +115,7 @@ impl PrintResults for BrokenFiles {
         if !self.broken_files.is_empty() {
             writeln!(writer, "Found {} broken files.", self.information.number_of_broken_files)?;
             for file_entry in &self.broken_files {
-                writeln!(writer, "\"{}\" - {}", file_entry.path.to_string_lossy(), file_entry.error_string)?;
+                writeln!(writer, "\"{}\" - {}", file_entry.path.to_string_lossy(), file_entry.get_error_string())?;
             }
         } else {
             write!(writer, "Not found any broken files.")?;

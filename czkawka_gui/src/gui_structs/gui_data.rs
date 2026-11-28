@@ -45,6 +45,7 @@ pub const CZK_ICON_STOP: &[u8] = include_bytes!("../../icons/czk_stop.svg");
 pub const CZK_ICON_SYMLINK: &[u8] = include_bytes!("../../icons/czk_symlink.svg");
 pub const CZK_ICON_TRASH: &[u8] = include_bytes!("../../icons/czk_trash.svg");
 pub const CZK_ICON_REPLACE: &[u8] = include_bytes!("../../icons/czk_replace.svg");
+pub const CZK_ICON_KROKIET: &[u8] = include_bytes!("../../icons/czk_krokiet.svg");
 
 #[derive(Clone)]
 pub struct GuiData {
@@ -94,7 +95,7 @@ impl GuiData {
         window_main.set_visible(true);
 
         let pixbuf = Pixbuf::from_read(BufReader::new(ICON_ABOUT))
-            .unwrap_or(Pixbuf::new(gdk4::gdk_pixbuf::Colorspace::Rgb, false, 8, 1, 1).expect("Crash is a lot of less likely than loading png file"));
+            .unwrap_or_else(|_| Pixbuf::new(gdk4::gdk_pixbuf::Colorspace::Rgb, false, 8, 1, 1).expect("Crash is a lot of less likely than loading png file"));
 
         window_main.set_application(Some(application));
 

@@ -16,6 +16,7 @@ pub enum ToolType {
     BadExtensions,
     BadNames,
     BigFile,
+    DiskUsage,
     SameMusic,
     SimilarImages,
     SimilarVideos,
@@ -42,6 +43,8 @@ pub enum CheckingMethod {
     Hash,
     AudioTags,
     AudioContent,
+    VideoAudioContent,
+    EmptyFilesContent,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]

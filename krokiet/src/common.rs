@@ -2,11 +2,11 @@
 
 use std::path::PathBuf;
 
+use czkawka_core::common::model::ToolType;
 use num_enum::TryFromPrimitive;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::{ActiveTab, ExcludedPathsModel, IncludedPathsModel, MainWindow, Settings, SingleMainListModel};
-
 // Int model is used to store data in unchanged(* except that we need to split u64 into two i32) form and is used to sort/select data
 // Str model is used to display data in gui
 
@@ -83,6 +83,7 @@ pub const MAX_INT_DATA_EMPTY_FILES: usize = IntDataEmptyFiles::SizePart2 as usiz
 #[repr(u8)]
 #[derive(Debug, Eq, PartialEq, TryFromPrimitive)]
 pub enum StrDataEmptyFiles {
+    Size,
     Name,
     Path,
     ModificationDate,
@@ -102,6 +103,7 @@ pub const MAX_INT_DATA_TEMPORARY_FILES: usize = IntDataTemporaryFiles::SizePart2
 #[repr(u8)]
 #[derive(Debug, Eq, PartialEq, TryFromPrimitive)]
 pub enum StrDataTemporaryFiles {
+    Size,
     Name,
     Path,
     ModificationDate,
@@ -119,8 +121,9 @@ pub enum IntDataSimilarImages {
     Width,
     Height,
     PixelCount,
+    SimilarityValue,
 }
-pub const MAX_INT_DATA_SIMILAR_IMAGES: usize = IntDataSimilarImages::PixelCount as usize + 1;
+pub const MAX_INT_DATA_SIMILAR_IMAGES: usize = IntDataSimilarImages::SimilarityValue as usize + 1;
 
 #[repr(u8)]
 #[derive(Debug, Eq, PartialEq, TryFromPrimitive)]
@@ -319,8 +322,11 @@ pub enum IntDataVideoOptimizer {
     RectTop,
     RectRight,
     RectBottom,
+    DurationCentiseconds,
+    BitratePart1,
+    BitratePart2,
 }
-pub const MAX_INT_DATA_VIDEO_OPTIMIZER: usize = IntDataVideoOptimizer::RectBottom as usize + 1;
+pub const MAX_INT_DATA_VIDEO_OPTIMIZER: usize = IntDataVideoOptimizer::BitratePart2 as usize + 1;
 
 #[repr(u8)]
 #[derive(Debug, Eq, PartialEq, TryFromPrimitive)]
@@ -331,6 +337,8 @@ pub enum StrDataVideoOptimizer {
     Codec,
     Dimensions,
     NewDimensions,
+    Length,
+    Bitrate,
     ModificationDate,
     PreviewPath,
 }
@@ -359,9 +367,11 @@ impl ActiveTab {
             Self::EmptyFiles => match StrDataEmptyFiles::try_from(str_idx as u8).unwrap_or_else(|_| panic!("Invalid str idx {str_idx} for EmptyFiles")) {
                 StrDataEmptyFiles::Name | StrDataEmptyFiles::Path => SortIdx::StrIdx(str_idx),
                 StrDataEmptyFiles::ModificationDate => SortIdx::IntIdxPair(IntDataEmptyFiles::ModificationDatePart1 as i32, IntDataEmptyFiles::ModificationDatePart2 as i32),
+                StrDataEmptyFiles::Size => SortIdx::IntIdxPair(IntDataEmptyFiles::SizePart1 as i32, IntDataEmptyFiles::SizePart2 as i32),
             },
             Self::SimilarImages => match StrDataSimilarImages::try_from(str_idx as u8).unwrap_or_else(|_| panic!("Invalid str idx {str_idx} for SimilarImages")) {
-                StrDataSimilarImages::Similarity | StrDataSimilarImages::Name | StrDataSimilarImages::Path => SortIdx::StrIdx(str_idx),
+                StrDataSimilarImages::Name | StrDataSimilarImages::Path => SortIdx::StrIdx(str_idx),
+                StrDataSimilarImages::Similarity => SortIdx::IntIdx(IntDataSimilarImages::SimilarityValue as i32),
                 StrDataSimilarImages::ModificationDate => {
                     SortIdx::IntIdxPair(IntDataSimilarImages::ModificationDatePart1 as i32, IntDataSimilarImages::ModificationDatePart2 as i32)
                 }
@@ -385,6 +395,7 @@ impl ActiveTab {
                 StrDataTemporaryFiles::ModificationDate => {
                     SortIdx::IntIdxPair(IntDataTemporaryFiles::ModificationDatePart1 as i32, IntDataTemporaryFiles::ModificationDatePart2 as i32)
                 }
+                StrDataTemporaryFiles::Size => SortIdx::IntIdxPair(IntDataTemporaryFiles::SizePart1 as i32, IntDataTemporaryFiles::SizePart2 as i32),
             },
             Self::SimilarVideos => match StrDataSimilarVideos::try_from(str_idx as u8).unwrap_or_else(|_| panic!("Invalid str idx {str_idx} for SimilarVideos")) {
                 StrDataSimilarVideos::Name | StrDataSimilarVideos::Path | StrDataSimilarVideos::Codec | StrDataSimilarVideos::PreviewPath => SortIdx::StrIdx(str_idx),
@@ -446,8 +457,10 @@ impl ActiveTab {
                 StrDataVideoOptimizer::Size => SortIdx::IntIdxPair(IntDataVideoOptimizer::SizePart1 as i32, IntDataVideoOptimizer::SizePart2 as i32),
                 StrDataVideoOptimizer::Dimensions => SortIdx::IntIdx(IntDataVideoOptimizer::PixelCount as i32),
                 StrDataVideoOptimizer::NewDimensions => SortIdx::IntIdx(IntDataVideoOptimizer::DiffInPixels as i32),
+                StrDataVideoOptimizer::Length => SortIdx::IntIdx(IntDataVideoOptimizer::DurationCentiseconds as i32),
+                StrDataVideoOptimizer::Bitrate => SortIdx::IntIdxPair(IntDataVideoOptimizer::BitratePart1 as i32, IntDataVideoOptimizer::BitratePart2 as i32),
             },
-            Self::Settings | Self::About => panic!("Button should be disabled"),
+            Self::Settings | Self::About | Self::DiskUsage => panic!("Button should be disabled"),
         }
     }
 
@@ -468,7 +481,7 @@ impl ActiveTab {
             Self::BadNames => StrDataBadNames::Path as usize,
             Self::ExifRemover => StrDataExifRemover::Path as usize,
             Self::VideoOptimizer => StrDataVideoOptimizer::Path as usize,
-            Self::Settings | Self::About => panic!("Button should be disabled"),
+            Self::Settings | Self::About | Self::DiskUsage => panic!("Button should be disabled"),
         }
     }
 
@@ -488,14 +501,14 @@ impl ActiveTab {
             Self::BadNames => StrDataBadNames::Name as usize,
             Self::ExifRemover => StrDataExifRemover::Name as usize,
             Self::VideoOptimizer => StrDataVideoOptimizer::Name as usize,
-            Self::Settings | Self::About => panic!("Button should be disabled"),
+            Self::Settings | Self::About | Self::DiskUsage => panic!("Button should be disabled"),
         }
     }
 
     pub(crate) fn get_str_proper_extension(self) -> usize {
         match self {
             Self::BadExtensions => StrDataBadExtensions::ProperExtension as usize,
-            Self::Settings | Self::About => panic!("Button should be disabled"),
+            Self::Settings | Self::About | Self::DiskUsage => panic!("Button should be disabled"),
             _ => panic!("Unable to get proper extension from this tab"),
         }
     }
@@ -515,7 +528,7 @@ impl ActiveTab {
             Self::BadNames => IntDataBadNames::ModificationDatePart1 as usize,
             Self::ExifRemover => IntDataExifRemover::ModificationDatePart1 as usize,
             Self::VideoOptimizer => IntDataVideoOptimizer::ModificationDatePart1 as usize,
-            Self::Settings | Self::About => panic!("Button should be disabled"),
+            Self::Settings | Self::About | Self::DiskUsage => panic!("Button should be disabled"),
         }
     }
     pub(crate) fn get_int_size_opt_idx(self) -> Option<usize> {
@@ -532,7 +545,7 @@ impl ActiveTab {
             Self::BadNames => IntDataBadNames::SizePart1 as usize,
             Self::ExifRemover => IntDataExifRemover::SizePart1 as usize,
             Self::VideoOptimizer => IntDataVideoOptimizer::SizePart1 as usize,
-            Self::Settings | Self::About | Self::EmptyFolders | Self::InvalidSymlinks => return None,
+            Self::Settings | Self::About | Self::DiskUsage | Self::EmptyFolders | Self::InvalidSymlinks => return None,
         };
         Some(res)
     }
@@ -542,7 +555,7 @@ impl ActiveTab {
     pub(crate) fn get_int_width_idx(self) -> usize {
         match self {
             Self::SimilarImages => IntDataSimilarImages::Width as usize,
-            Self::Settings | Self::About => panic!("Button should be disabled"),
+            Self::Settings | Self::About | Self::DiskUsage => panic!("Button should be disabled"),
             _ => panic!("Unable to get height from this tab"),
         }
     }
@@ -550,7 +563,7 @@ impl ActiveTab {
     pub(crate) fn get_int_height_idx(self) -> usize {
         match self {
             Self::SimilarImages => IntDataSimilarImages::Height as usize,
-            Self::Settings | Self::About => panic!("Button should be disabled"),
+            Self::Settings | Self::About | Self::DiskUsage => panic!("Button should be disabled"),
             _ => panic!("Unable to get height from this tab"),
         }
     }
@@ -558,7 +571,7 @@ impl ActiveTab {
     pub(crate) fn get_int_pixel_count_idx(self) -> usize {
         match self {
             Self::SimilarImages => IntDataSimilarImages::PixelCount as usize,
-            Self::Settings | Self::About => panic!("Button should be disabled"),
+            Self::Settings | Self::About | Self::DiskUsage => panic!("Button should be disabled"),
             _ => panic!("Unable to get total pixel count from this tab"),
         }
     }
@@ -567,7 +580,7 @@ impl ActiveTab {
         match self {
             Self::SimilarVideos => StrDataSimilarVideos::Codec as usize,
             Self::VideoOptimizer => StrDataVideoOptimizer::Codec as usize,
-            Self::Settings | Self::About => panic!("Button should be disabled"),
+            Self::Settings | Self::About | Self::DiskUsage => panic!("Button should be disabled"),
             _ => panic!("Unable to get video codec from this tab"),
         }
     }
@@ -575,7 +588,7 @@ impl ActiveTab {
     pub(crate) fn get_exif_tag_names_idx(self) -> usize {
         match self {
             Self::ExifRemover => StrDataExifRemover::ExifTags as usize,
-            Self::Settings | Self::About => panic!("Button should be disabled"),
+            Self::Settings | Self::About | Self::DiskUsage => panic!("Button should be disabled"),
             _ => panic!("Unable to get exif tag names from this tab"),
         }
     }
@@ -583,7 +596,7 @@ impl ActiveTab {
     pub(crate) fn get_exif_tag_groups_idx(self) -> usize {
         match self {
             Self::ExifRemover => StrDataExifRemover::ExifGroupsNames as usize,
-            Self::Settings | Self::About => panic!("Button should be disabled"),
+            Self::Settings | Self::About | Self::DiskUsage => panic!("Button should be disabled"),
             _ => panic!("Unable to get exif tag groups from this tab"),
         }
     }
@@ -591,7 +604,7 @@ impl ActiveTab {
     pub(crate) fn get_exif_tag_u16_idx(self) -> usize {
         match self {
             Self::ExifRemover => StrDataExifRemover::ExifTagsU16 as usize,
-            Self::Settings | Self::About => panic!("Button should be disabled"),
+            Self::Settings | Self::About | Self::DiskUsage => panic!("Button should be disabled"),
             _ => panic!("Unable to get exif tag u16 from this tab"),
         }
     }
@@ -609,7 +622,7 @@ impl ActiveTab {
             | Self::ExifRemover
             | Self::VideoOptimizer => false,
             Self::SimilarImages | Self::DuplicateFiles | Self::SimilarVideos | Self::SimilarMusic => true,
-            Self::Settings | Self::About => panic!("Button should be disabled"),
+            Self::Settings | Self::About | Self::DiskUsage => panic!("Button should be disabled"),
         }
     }
     pub(crate) fn get_tool_model(self, app: &MainWindow) -> ModelRc<SingleMainListModel> {
@@ -628,7 +641,7 @@ impl ActiveTab {
             Self::BadNames => app.get_bad_names_model(),
             Self::ExifRemover => app.get_exif_remover_model(),
             Self::VideoOptimizer => app.get_video_optimizer_model(),
-            Self::Settings | Self::About => panic!("Button should be disabled"),
+            Self::Settings | Self::About | Self::DiskUsage => panic!("Button should be disabled"),
         }
     }
 
@@ -648,7 +661,27 @@ impl ActiveTab {
             Self::BadNames => app.set_bad_names_model(model),
             Self::ExifRemover => app.set_exif_remover_model(model),
             Self::VideoOptimizer => app.set_video_optimizer_model(model),
-            Self::Settings | Self::About => panic!("Button should be disabled"),
+            Self::Settings | Self::About | Self::DiskUsage => panic!("Button should be disabled"),
+        }
+    }
+
+    pub(crate) fn from_tool_type(tool: ToolType) -> Self {
+        match tool {
+            ToolType::Duplicate => Self::DuplicateFiles,
+            ToolType::EmptyFolders => Self::EmptyFolders,
+            ToolType::EmptyFiles => Self::EmptyFiles,
+            ToolType::InvalidSymlinks => Self::InvalidSymlinks,
+            ToolType::BrokenFiles => Self::BrokenFiles,
+            ToolType::BadExtensions => Self::BadExtensions,
+            ToolType::BadNames => Self::BadNames,
+            ToolType::BigFile => Self::BigFiles,
+            ToolType::SameMusic => Self::SimilarMusic,
+            ToolType::SimilarImages => Self::SimilarImages,
+            ToolType::SimilarVideos => Self::SimilarVideos,
+            ToolType::TemporaryFiles => Self::TemporaryFiles,
+            ToolType::ExifRemover => Self::ExifRemover,
+            ToolType::VideoOptimizer => Self::VideoOptimizer,
+            ToolType::DiskUsage | ToolType::None => panic!("CLI tool parsing never produces {tool:?}"),
         }
     }
 }
@@ -662,7 +695,7 @@ pub(crate) fn create_included_paths_model_from_pathbuf(items: &[PathBuf], refere
             IncludedPathsModel {
                 path: x.to_string_lossy().to_string().into(),
                 referenced_path: referenced_as_string.contains(&path_as_string),
-                selected_row: false,
+                focused_row: false,
             }
         })
         .collect::<Vec<_>>();
@@ -674,7 +707,7 @@ pub(crate) fn create_excluded_paths_model_from_pathbuf(items: &[PathBuf]) -> Mod
         .iter()
         .map(|x| ExcludedPathsModel {
             path: x.to_string_lossy().to_string().into(),
-            selected_row: false,
+            focused_row: false,
         })
         .collect::<Vec<_>>();
     ModelRc::new(VecModel::from(converted))

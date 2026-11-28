@@ -4,19 +4,27 @@ use std::path::PathBuf;
 
 use czkawka_core::common::items::{DEFAULT_EXCLUDED_DIRECTORIES, DEFAULT_EXCLUDED_ITEMS};
 use czkawka_core::common::model::{CheckingMethod, HashType};
-use czkawka_core::re_exported::{Cropdetect, HashAlg};
+use czkawka_core::localizer_core::LANGUAGE_LIST;
+use czkawka_core::re_exported::HashAlg;
 use czkawka_core::tools::big_file::SearchMode;
-use czkawka_core::tools::similar_videos::{DEFAULT_SKIP_FORWARD_AMOUNT, DEFAULT_VID_HASH_DURATION, DEFAULT_VIDEO_PERCENTAGE_FOR_THUMBNAIL};
-use czkawka_core::tools::video_optimizer::{VideoCodec, VideoCroppingMechanism, VideoOptimizerMode};
+use czkawka_core::tools::similar_images::GeometricInvariance;
+use czkawka_core::tools::similar_videos::{
+    DEFAULT_AUDIO_LENGTH_RATIO, DEFAULT_AUDIO_MAXIMUM_DIFFERENCE, DEFAULT_AUDIO_MIN_DURATION_SECONDS, DEFAULT_AUDIO_SIMILARITY_PERCENT, DEFAULT_CROP_DETECT,
+    DEFAULT_DURATION_TOLERANCE_PCT, DEFAULT_MIN_MATCHING_WINDOWS, DEFAULT_SKIP_FORWARD_AMOUNT, DEFAULT_SUBCLIP_MIN_MATCH, DEFAULT_VID_HASH_DURATION,
+    DEFAULT_VIDEO_PERCENTAGE_FOR_THUMBNAIL, DEFAULT_WINDOW_COUNT,
+};
+use czkawka_core::tools::temporary::DEFAULT_TEMP_EXTENSIONS_STR;
+use czkawka_core::tools::video_optimizer::{NoiseReductionMethod, VideoCodec, VideoCroppingMechanism, VideoOptimizerMode};
 use home::home_dir;
 use image::imageops::FilterType;
 use serde::{Deserialize, Serialize};
 
-use crate::connect_translation::{LANGUAGE_LIST, find_the_closest_language_idx_to_system};
+use crate::connect_translation::find_the_closest_language_idx_to_system;
 use crate::settings::combo_box::StringComboBoxItem;
+use crate::settings::disk_usage::DiskUsageSettings;
 
 pub const DEFAULT_MINIMUM_SIZE_KB: i32 = 16;
-pub const DEFAULT_MAXIMUM_SIZE_KB: i32 = i32::MAX / 1024;
+pub const DEFAULT_MAXIMUM_SIZE_KB: i32 = i32::MAX;
 pub const DEFAULT_MINIMUM_CACHE_SIZE: i32 = 256;
 pub const DEFAULT_MINIMUM_PREHASH_CACHE_SIZE: i32 = 256;
 pub const DEFAULT_BIGGEST_FILES: i32 = 50;
@@ -59,8 +67,6 @@ pub struct SettingsCustom {
     pub use_cache: bool,
     #[serde(default)]
     pub save_also_as_json: bool,
-    #[serde(default = "ttrue")]
-    pub move_deleted_files_to_trash: bool,
     #[serde(default)]
     pub ignore_other_file_systems: bool,
     #[serde(default)]
@@ -81,16 +87,20 @@ pub struct SettingsCustom {
     pub similar_images_show_image_preview: bool,
     #[serde(default = "ttrue")]
     pub video_thumbnails_preview: bool,
-    #[serde(default = "ttrue")]
-    pub video_thumbnails_unused_thumbnails: bool,
+    #[serde(default = "ttrue", alias = "video_thumbnails_unused_thumbnails")]
+    pub clear_unused_video_thumbnails: bool,
     #[serde(default = "default_sub_hash_size")]
     pub similar_images_sub_hash_size: String,
     #[serde(default = "default_hash_type")]
     pub similar_images_sub_hash_alg: String,
     #[serde(default = "default_resize_algorithm")]
     pub similar_images_sub_resize_algorithm: String,
+    #[serde(default = "default_geometric_invariance")]
+    pub similar_images_sub_geometric_invariance: String,
     #[serde(default)]
     pub similar_images_sub_ignore_same_size: bool,
+    #[serde(default)]
+    pub similar_images_sub_ignore_same_resolution: bool,
     #[serde(default = "default_image_similarity")]
     pub similar_images_sub_similarity: i32,
     #[serde(default = "default_duplicates_check_method")]
@@ -105,6 +115,8 @@ pub struct SettingsCustom {
     pub biggest_files_sub_number_of_files: i32,
     #[serde(default)]
     pub similar_videos_sub_ignore_same_size: bool,
+    #[serde(default)]
+    pub similar_videos_sub_ignore_same_resolution: bool,
     #[serde(default = "default_video_similarity")]
     pub similar_videos_sub_similarity: i32,
     #[serde(default = "default_audio_check_type")]
@@ -129,6 +141,10 @@ pub struct SettingsCustom {
     pub similar_music_sub_maximum_difference_value: f32,
     #[serde(default = "default_minimal_fragment_duration_value")]
     pub similar_music_sub_minimal_fragment_duration_value: f32,
+    #[serde(default)]
+    pub empty_files_sub_zero_byte_content: bool,
+    #[serde(default)]
+    pub empty_files_sub_non_printable_content: bool,
     #[serde(default = "ttrue")]
     pub broken_files_sub_audio: bool,
     #[serde(default = "ttrue")]
@@ -138,7 +154,13 @@ pub struct SettingsCustom {
     #[serde(default = "ttrue")]
     pub broken_files_sub_image: bool,
     #[serde(default)]
-    pub broken_files_sub_video: bool,
+    pub broken_files_sub_video_ffprobe: bool,
+    #[serde(default)]
+    pub broken_files_sub_video_ffmpeg: bool,
+    #[serde(default = "ttrue")]
+    pub broken_files_sub_font: bool,
+    #[serde(default = "ttrue")]
+    pub broken_files_sub_markup: bool,
     #[serde(default = "ttrue")]
     pub bad_names_sub_uppercase_extension: bool,
     #[serde(default = "ttrue")]
@@ -157,8 +179,30 @@ pub struct SettingsCustom {
     pub similar_videos_skip_forward_amount: u32,
     #[serde(default = "default_similar_videos_vid_hash_duration")]
     pub similar_videos_vid_hash_duration: u32,
-    #[serde(default = "default_similar_videos_crop_detect")]
-    pub similar_videos_crop_detect: String,
+    #[serde(default = "default_similar_videos_crop_detect", deserialize_with = "deserialize_crop_detect_bool")]
+    pub similar_videos_crop_detect: bool,
+    #[serde(default = "default_similar_videos_window_count")]
+    pub similar_videos_window_count: u32,
+    #[serde(default)]
+    pub similar_videos_visual_preset_index: i32,
+    #[serde(default = "default_similar_videos_duration_tolerance_pct")]
+    pub similar_videos_duration_tolerance_pct: f32,
+    #[serde(default = "default_similar_videos_min_matching_windows")]
+    pub similar_videos_min_matching_windows: f32,
+    #[serde(default = "default_similar_videos_subclip_min_match")]
+    pub similar_videos_subclip_min_match: f32,
+    #[serde(default)]
+    pub similar_videos_audio_check_content: bool,
+    #[serde(default)]
+    pub similar_videos_audio_preset_index: i32,
+    #[serde(default = "default_similar_videos_audio_similarity_percent")]
+    pub similar_videos_audio_similarity_percent: f32,
+    #[serde(default = "default_similar_videos_audio_length_ratio")]
+    pub similar_videos_audio_length_ratio: f32,
+    #[serde(default = "default_similar_videos_audio_min_duration_seconds")]
+    pub similar_videos_audio_min_duration_seconds: u32,
+    #[serde(default = "default_similar_videos_audio_maximum_difference")]
+    pub similar_videos_audio_maximum_difference: f32,
     #[serde(default)]
     pub video_thumbnails_generate: bool,
     #[serde(default = "default_similar_videos_thumbnail_percentage")]
@@ -197,8 +241,20 @@ pub struct SettingsCustom {
     pub video_optimizer_max_height: u32,
     #[serde(default = "default_video_optimizer_image_threshold")]
     pub video_optimizer_image_threshold: u8,
+    #[serde(default = "default_video_optimizer_noise_reduction")]
+    pub video_optimizer_noise_reduction: String,
+    #[serde(default = "default_video_optimizer_noise_reduction_strength")]
+    pub video_optimizer_noise_reduction_strength: u32,
+    #[serde(default)]
+    pub video_optimizer_use_custom_command: bool,
+    #[serde(default)]
+    pub video_optimizer_custom_command: String,
+    #[serde(default = "default_video_optimizer_hardware_encoder")]
+    pub video_optimizer_hardware_encoder: String,
     #[serde(default = "default_ignored_exif_tags")]
     pub ignored_exif_tags: String,
+    #[serde(default = "default_temporary_files_extensions")]
+    pub temporary_files_extensions: String,
     #[serde(default)]
     pub column_sizes: BTreeMap<String, Vec<f32>>,
 
@@ -206,6 +262,8 @@ pub struct SettingsCustom {
     pub popup_move_preserve_folder_structure: bool,
     #[serde(default)]
     pub popup_move_copy_mode: bool,
+    #[serde(default)]
+    pub popup_move_rename_on_conflict: bool,
     #[serde(default)]
     pub popup_clean_exif_overwrite_files: bool,
     #[serde(default)]
@@ -221,11 +279,21 @@ pub struct SettingsCustom {
     #[serde(default = "default_video_optimizer_max_height")]
     pub popup_reencode_video_max_height: u32,
     #[serde(default)]
+    pub popup_reencode_video_limit_fps: bool,
+    #[serde(default = "default_video_optimizer_max_fps")]
+    pub popup_reencode_video_max_fps: u32,
+    #[serde(default)]
     pub popup_crop_video_overwrite_files: bool,
     #[serde(default)]
     pub popup_crop_video_reencode: bool,
     #[serde(default = "default_video_optimizer_video_quality")]
     pub popup_crop_video_quality: u32,
+
+    #[serde(default)]
+    pub popup_custom_select_save_restore: bool,
+
+    #[serde(default)]
+    pub disk_usage: DiskUsageSettings,
 }
 
 impl Default for SettingsCustom {
@@ -239,14 +307,15 @@ pub struct ComboBoxItems {
     pub hash_size: StringComboBoxItem<u8>,
     pub resize_algorithm: StringComboBoxItem<FilterType>,
     pub image_hash_alg: StringComboBoxItem<HashAlg>,
+    pub image_geometric_invariance: StringComboBoxItem<GeometricInvariance>,
     pub duplicates_hash_type: StringComboBoxItem<HashType>,
     pub biggest_files_method: StringComboBoxItem<SearchMode>,
     pub audio_check_type: StringComboBoxItem<CheckingMethod>,
     pub duplicates_check_method: StringComboBoxItem<CheckingMethod>,
-    pub videos_crop_detect: StringComboBoxItem<Cropdetect>,
     pub video_optimizer_crop_type: StringComboBoxItem<VideoCroppingMechanism>,
     pub video_optimizer_mode: StringComboBoxItem<VideoOptimizerMode>,
     pub video_optimizer_video_codec: StringComboBoxItem<VideoCodec>,
+    pub video_optimizer_noise_reduction: StringComboBoxItem<NoiseReductionMethod>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -265,18 +334,54 @@ pub struct BasicSettings {
     pub dark_theme: bool,
     #[serde(default)]
     pub show_only_icons: bool,
+    #[serde(default)]
+    pub hidden_tools: Vec<String>,
     #[serde(default = "ttrue")]
     pub settings_load_windows_size_at_startup: bool,
     #[serde(default = "ttrue")]
     pub settings_load_tabs_sizes_at_startup: bool,
-    #[serde(default = "ttrue")]
-    pub settings_limit_lines_of_messages: bool,
     #[serde(default = "default_manual_application_scale")]
     pub manual_application_scale: f32,
     #[serde(default = "default_use_manual_application_scale")]
     pub use_manual_application_scale: bool,
     #[serde(default = "ttrue")]
     pub play_audio_on_scan_completion: bool,
+    #[serde(default)]
+    pub show_notification_on_scan_completion: bool,
+
+    // Select popup visibility - global (not per-preset)
+    #[serde(default)]
+    pub select_show_oldest: bool,
+    #[serde(default)]
+    pub select_show_newest: bool,
+    #[serde(default)]
+    pub select_show_smallest_size: bool,
+    #[serde(default)]
+    pub select_show_biggest_size: bool,
+    #[serde(default)]
+    pub select_show_smallest_resolution: bool,
+    #[serde(default)]
+    pub select_show_biggest_resolution: bool,
+    #[serde(default)]
+    pub select_show_shortest_path: bool,
+    #[serde(default)]
+    pub select_show_longest_path: bool,
+    #[serde(default = "ttrue")]
+    pub select_show_except_oldest: bool,
+    #[serde(default = "ttrue")]
+    pub select_show_except_newest: bool,
+    #[serde(default = "ttrue")]
+    pub select_show_except_smallest_size: bool,
+    #[serde(default = "ttrue")]
+    pub select_show_except_biggest_size: bool,
+    #[serde(default = "ttrue")]
+    pub select_show_except_smallest_resolution: bool,
+    #[serde(default = "ttrue")]
+    pub select_show_except_biggest_resolution: bool,
+    #[serde(default = "ttrue")]
+    pub select_show_except_shortest_path: bool,
+    #[serde(default = "ttrue")]
+    pub select_show_except_longest_path: bool,
 }
 
 impl Default for BasicSettings {
@@ -317,8 +422,49 @@ fn default_similar_videos_skip_forward_amount() -> u32 {
 fn default_similar_videos_vid_hash_duration() -> u32 {
     DEFAULT_VID_HASH_DURATION
 }
-fn default_similar_videos_crop_detect() -> String {
-    "letterbox".to_string()
+fn default_similar_videos_crop_detect() -> bool {
+    DEFAULT_CROP_DETECT
+}
+fn deserialize_crop_detect_bool<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    struct BoolOrLegacyStr;
+    impl serde::de::Visitor<'_> for BoolOrLegacyStr {
+        type Value = bool;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            write!(f, "bool or legacy crop-detect string (\"none\"/\"letterbox\"/\"motion\")")
+        }
+        fn visit_bool<E: serde::de::Error>(self, v: bool) -> Result<bool, E> {
+            Ok(v)
+        }
+        fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<bool, E> {
+            // Legacy values: "none" → false (no crop), anything else → true (crop enabled)
+            Ok(v != "none")
+        }
+    }
+    d.deserialize_any(BoolOrLegacyStr)
+}
+fn default_similar_videos_window_count() -> u32 {
+    DEFAULT_WINDOW_COUNT
+}
+fn default_similar_videos_duration_tolerance_pct() -> f32 {
+    DEFAULT_DURATION_TOLERANCE_PCT as f32
+}
+fn default_similar_videos_min_matching_windows() -> f32 {
+    DEFAULT_MIN_MATCHING_WINDOWS as f32
+}
+fn default_similar_videos_subclip_min_match() -> f32 {
+    DEFAULT_SUBCLIP_MIN_MATCH as f32
+}
+fn default_similar_videos_audio_similarity_percent() -> f32 {
+    DEFAULT_AUDIO_SIMILARITY_PERCENT as f32
+}
+fn default_similar_videos_audio_length_ratio() -> f32 {
+    DEFAULT_AUDIO_LENGTH_RATIO as f32
+}
+fn default_similar_videos_audio_min_duration_seconds() -> u32 {
+    DEFAULT_AUDIO_MIN_DURATION_SECONDS
+}
+fn default_similar_videos_audio_maximum_difference() -> f32 {
+    DEFAULT_AUDIO_MAXIMUM_DIFFERENCE as f32
 }
 fn default_similar_videos_thumbnail_percentage() -> u8 {
     DEFAULT_VIDEO_PERCENTAGE_FOR_THUMBNAIL
@@ -391,6 +537,9 @@ pub(crate) fn default_resize_algorithm() -> String {
 pub(crate) fn default_hash_type() -> String {
     "mean".to_string()
 }
+pub(crate) fn default_geometric_invariance() -> String {
+    "off".to_string()
+}
 pub(crate) fn default_sub_hash_size() -> String {
     DEFAULT_HASH_SIZE.to_string()
 }
@@ -433,8 +582,17 @@ pub(crate) fn default_video_optimizer_max_width() -> u32 {
 pub(crate) fn default_video_optimizer_max_height() -> u32 {
     1920
 }
+pub(crate) fn default_video_optimizer_max_fps() -> u32 {
+    60
+}
 pub(crate) fn default_video_optimizer_image_threshold() -> u8 {
     1
+}
+pub(crate) fn default_video_optimizer_noise_reduction() -> String {
+    "none".to_string()
+}
+pub(crate) fn default_video_optimizer_noise_reduction_strength() -> u32 {
+    5
 }
 pub(crate) fn default_manual_application_scale() -> f32 {
     1.0
@@ -444,4 +602,38 @@ pub(crate) fn default_use_manual_application_scale() -> bool {
 }
 pub(crate) fn default_ignored_exif_tags() -> String {
     "Orientation".to_string()
+}
+pub(crate) fn default_temporary_files_extensions() -> String {
+    DEFAULT_TEMP_EXTENSIONS_STR.to_string()
+}
+pub(crate) fn default_video_optimizer_hardware_encoder() -> String {
+    "none".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct SavedCustomSelectColumnState {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub filter_value: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SavedCustomSelectTabState {
+    #[serde(default)]
+    pub case_sensitive: bool,
+    #[serde(default = "ttrue")]
+    pub leave_one_in_group: bool,
+    #[serde(default)]
+    pub columns: Vec<SavedCustomSelectColumnState>,
+}
+
+impl Default for SavedCustomSelectTabState {
+    fn default() -> Self {
+        Self {
+            case_sensitive: false,
+            leave_one_in_group: true,
+            columns: Vec::new(),
+        }
+    }
 }

@@ -18,27 +18,30 @@ use czkawka_core::tools::bad_extensions::{BadExtensions, BadExtensionsFixParams,
 use czkawka_core::tools::bad_names::{BadNames, BadNamesParameters, NameFixerParams, NameIssues};
 use czkawka_core::tools::big_file::{BigFile, BigFileParameters, SearchMode};
 use czkawka_core::tools::broken_files::{BrokenFiles, BrokenFilesParameters, CheckedTypes};
+use czkawka_core::tools::disk_usage::{DiskUsage, DiskUsageParameters};
 use czkawka_core::tools::duplicate::{DuplicateFinder, DuplicateFinderParameters};
-use czkawka_core::tools::empty_files::EmptyFiles;
+use czkawka_core::tools::empty_files::{EmptyFiles, EmptyFilesParameters};
 use czkawka_core::tools::empty_folder::EmptyFolder;
 use czkawka_core::tools::exif_remover::{ExifRemover, ExifRemoverParameters, ExifTagsFixerParams};
 use czkawka_core::tools::invalid_symlinks::InvalidSymlinks;
 use czkawka_core::tools::same_music::{SameMusic, SameMusicParameters};
 use czkawka_core::tools::similar_images::{SimilarImages, SimilarImagesParameters};
 use czkawka_core::tools::similar_videos::{SimilarVideos, SimilarVideosParameters};
-use czkawka_core::tools::temporary::Temporary;
+use czkawka_core::tools::temporary::{Temporary, TemporaryParameters};
 use czkawka_core::tools::video_optimizer::{
-    VideoCropFixParams, VideoCropParams, VideoCroppingMechanism, VideoOptimizer, VideoOptimizerFixParams, VideoOptimizerParameters, VideoTranscodeFixParams, VideoTranscodeParams,
+    HardwareEncoder, VideoCropFixParams, VideoCropParams, VideoCroppingMechanism, VideoOptimizer, VideoOptimizerFixParams, VideoOptimizerParameters, VideoTranscodeFixParams,
+    VideoTranscodeParams,
 };
 use log::{debug, error, info};
 
 use crate::commands::{
-    Args, BadExtensionsArgs, BadNamesArgs, BiggestFilesArgs, BrokenFilesArgs, CommonCliItems, DMethod, DuplicatesArgs, EmptyFilesArgs, EmptyFoldersArgs, ExifRemoverArgs,
-    InvalidSymlinksArgs, SDMethod, SameMusicArgs, SimilarImagesArgs, SimilarVideosArgs, TemporaryArgs, VideoOptimizerArgs,
+    Args, BadExtensionsArgs, BadNamesArgs, BiggestFilesArgs, BrokenFilesArgs, CommonCliItems, CompletionsArgs, DMethod, DiskUsageArgs, DuplicatesArgs, EmptyFilesArgs,
+    EmptyFoldersArgs, ExifRemoverArgs, InvalidSymlinksArgs, SDMethod, SameMusicArgs, SimilarImagesArgs, SimilarVideosArgs, TemporaryArgs, VideoOptimizerArgs, validate_file_sizes,
 };
 use crate::progress::connect_progress;
 
 mod commands;
+mod parsers;
 mod progress;
 
 #[derive(Debug)]
@@ -55,6 +58,12 @@ fn main() {
         Args::command().debug_assert();
     }
     let command = Args::parse().command;
+
+    if let Commands::Completions(CompletionsArgs { shell }) = command {
+        use clap::CommandFactory;
+        clap_complete::generate(shell, &mut Args::command(), "czkawka_cli", &mut std::io::stdout());
+        return;
+    }
 
     let config_cache_path_set_result = set_config_cache_path("Czkawka", "Czkawka");
     setup_logger(true, "czkawka_cli", filtering_messages);
@@ -75,6 +84,7 @@ fn main() {
             Commands::Duplicates(duplicates_args) => duplicates(duplicates_args, &stop_flag, &progress_sender),
             Commands::EmptyFolders(empty_folders_args) => empty_folders(empty_folders_args, &stop_flag, &progress_sender),
             Commands::BiggestFiles(biggest_files_args) => biggest_files(biggest_files_args, &stop_flag, &progress_sender),
+            Commands::DiskUsage(disk_usage_args) => disk_usage(disk_usage_args, &stop_flag, &progress_sender),
             Commands::EmptyFiles(empty_files_args) => empty_files(empty_files_args, &stop_flag, &progress_sender),
             Commands::Temporary(temporary_args) => temporary(temporary_args, &stop_flag, &progress_sender),
             Commands::SimilarImages(similar_images_args) => similar_images(similar_images_args, &stop_flag, &progress_sender),
@@ -86,6 +96,7 @@ fn main() {
             Commands::BadNames(bad_names_args) => bad_names(bad_names_args, &stop_flag, &progress_sender),
             Commands::VideoOptimizer(video_optimizer_args) => video_optimizer(video_optimizer_args, &stop_flag, &progress_sender),
             Commands::ExifRemover(exif_remover_args) => exif_remover(exif_remover_args, &stop_flag, &progress_sender),
+            Commands::Completions(_) => unreachable!("Completions are handled before the scan starts"),
         })
         .expect("Failed to spawn calculation thread");
 
@@ -109,9 +120,8 @@ fn main() {
 
     if cli_output.found_any_files && !cli_output.ignored_error_code_on_found {
         std::process::exit(11);
-    } else {
-        std::process::exit(0);
     }
+    std::process::exit(0);
 }
 
 fn duplicates(duplicates: DuplicatesArgs, stop_flag: &Arc<AtomicBool>, progress_sender: &Sender<ProgressData>) -> CliOutput {
@@ -129,6 +139,8 @@ fn duplicates(duplicates: DuplicatesArgs, stop_flag: &Arc<AtomicBool>, progress_
         minimal_prehash_cache_file_size,
         use_prehash_cache,
     } = duplicates;
+
+    validate_file_sizes(minimal_file_size, maximal_file_size);
 
     let params = DuplicateFinderParameters::new(
         search_method,
@@ -184,10 +196,45 @@ fn biggest_files(biggest_files: BiggestFilesArgs, stop_flag: &Arc<AtomicBool>, p
     save_and_write_results_to_writer(&tool, &common_cli_items)
 }
 
-fn empty_files(empty_files: EmptyFilesArgs, stop_flag: &Arc<AtomicBool>, progress_sender: &Sender<ProgressData>) -> CliOutput {
-    let EmptyFilesArgs { common_cli_items, delete_method } = empty_files;
+fn disk_usage(disk_usage: DiskUsageArgs, stop_flag: &Arc<AtomicBool>, progress_sender: &Sender<ProgressData>) -> CliOutput {
+    let DiskUsageArgs {
+        common_cli_items,
+        depth,
+        top,
+        detect_by_content,
+        ignore_excluded_items,
+        ignore_excluded_directories,
+    } = disk_usage;
 
-    let mut tool = EmptyFiles::new();
+    let params = DiskUsageParameters {
+        report_depth: depth.max(1),
+        report_entries_per_directory: top,
+        ignore_excluded_items,
+        ignore_excluded_directories,
+        ..DiskUsageParameters::new(detect_by_content.into())
+    };
+    let mut tool = DiskUsage::new(params);
+
+    set_common_settings(&mut tool, &common_cli_items, None);
+
+    tool.search(stop_flag, Some(progress_sender));
+
+    save_and_write_results_to_writer(&tool, &common_cli_items)
+}
+
+fn empty_files(empty_files: EmptyFilesArgs, stop_flag: &Arc<AtomicBool>, progress_sender: &Sender<ProgressData>) -> CliOutput {
+    let EmptyFilesArgs {
+        common_cli_items,
+        delete_method,
+        zero_byte_content,
+        non_printable_content,
+    } = empty_files;
+
+    let params = EmptyFilesParameters {
+        search_zero_byte_content_files: zero_byte_content || non_printable_content,
+        search_non_printable_content_files: non_printable_content,
+    };
+    let mut tool = EmptyFiles::new(params);
 
     set_common_settings(&mut tool, &common_cli_items, None);
     set_simple_delete(&mut tool, delete_method);
@@ -198,9 +245,18 @@ fn empty_files(empty_files: EmptyFilesArgs, stop_flag: &Arc<AtomicBool>, progres
 }
 
 fn temporary(temporary: TemporaryArgs, stop_flag: &Arc<AtomicBool>, progress_sender: &Sender<ProgressData>) -> CliOutput {
-    let TemporaryArgs { common_cli_items, delete_method } = temporary;
+    let TemporaryArgs {
+        common_cli_items,
+        delete_method,
+        extensions,
+    } = temporary;
 
-    let mut tool = Temporary::new();
+    let params = if extensions.is_empty() {
+        TemporaryParameters::default()
+    } else {
+        TemporaryParameters { extensions }
+    };
+    let mut tool = Temporary::new(params);
 
     set_common_settings(&mut tool, &common_cli_items, None);
     set_simple_delete(&mut tool, delete_method);
@@ -220,12 +276,24 @@ fn similar_images(similar_images: SimilarImagesArgs, stop_flag: &Arc<AtomicBool>
         hash_alg,
         image_filter,
         hash_size,
+        geometric_invariance,
         delete_method,
         allow_hard_links,
         ignore_same_size,
+        ignore_same_resolution,
     } = similar_images;
 
-    let params = SimilarImagesParameters::new(max_difference, hash_size, hash_alg, image_filter, ignore_same_size.ignore_same_size);
+    validate_file_sizes(minimal_file_size, maximal_file_size);
+
+    let params = SimilarImagesParameters::new(
+        max_difference,
+        hash_size,
+        hash_alg,
+        image_filter,
+        ignore_same_size.ignore_same_size,
+        ignore_same_resolution.ignore_same_resolution,
+        geometric_invariance,
+    );
     let mut tool = SimilarImages::new(params);
 
     set_common_settings(&mut tool, &common_cli_items, Some(reference_directories.reference_directories.as_ref()));
@@ -253,6 +321,8 @@ fn same_music(same_music: SameMusicArgs, stop_flag: &Arc<AtomicBool>, progress_s
         approximate_comparison,
         compare_fingerprints_only_with_similar_titles,
     } = same_music;
+
+    validate_file_sizes(minimal_file_size, maximal_file_size);
 
     let params = SameMusicParameters::new(
         music_similarity,
@@ -319,21 +389,47 @@ fn similar_videos(similar_videos: SimilarVideosArgs, stop_flag: &Arc<AtomicBool>
         delete_method,
         allow_hard_links,
         ignore_same_size,
+        ignore_same_resolution,
         skip_forward_amount,
         crop_detect,
+        window_count,
+        duration_tolerance_pct,
+        min_matching_windows,
+        subclip_min_match,
         scan_duration,
+        generate_thumbnails,
+        thumbnail_video_percentage_from_start,
+        generate_thumbnail_grid,
+        thumbnail_grid_tiles_per_side,
+        check_audio_content,
+        audio_similarity_percent,
+        audio_maximum_difference,
+        audio_length_ratio,
+        audio_min_duration_seconds,
     } = similar_videos;
+
+    validate_file_sizes(minimal_file_size, maximal_file_size);
 
     let params = SimilarVideosParameters::new(
         tolerance,
         ignore_same_size.ignore_same_size,
+        ignore_same_resolution.ignore_same_resolution,
         skip_forward_amount,
         scan_duration,
         crop_detect,
-        false, // creating thumbnails in CLI, makes almost no sense
-        10,    // creating thumbnails in CLI, makes almost no sense
-        false, // creating thumbnails in CLI, makes almost no sense
-        2,     // creating thumbnails in CLI, makes almost no sense
+        window_count,
+        duration_tolerance_pct,
+        min_matching_windows,
+        subclip_min_match,
+        generate_thumbnails,
+        thumbnail_video_percentage_from_start,
+        generate_thumbnail_grid,
+        thumbnail_grid_tiles_per_side,
+        check_audio_content,
+        audio_similarity_percent,
+        audio_maximum_difference,
+        audio_length_ratio,
+        audio_min_duration_seconds,
     );
     let mut tool = SimilarVideos::new(params);
 
@@ -428,10 +524,13 @@ fn video_optimizer(video_optimizer: VideoOptimizerArgs, stop_flag: &Arc<AtomicBo
                 quality,
                 fail_if_not_smaller,
                 overwrite_original,
-                limit_video_size,
                 max_width,
                 max_height,
+                max_fps,
                 thumbnail_grid_tiles_per_side,
+                noise_reduction,
+                noise_reduction_strength,
+                custom_ffmpeg_command,
             } = transcode_args;
 
             let excluded_codecs_vec = excluded_codecs.map_or_else(
@@ -457,9 +556,12 @@ fn video_optimizer(video_optimizer: VideoOptimizerArgs, stop_flag: &Arc<AtomicBo
                     quality,
                     fail_if_not_smaller,
                     overwrite_original,
-                    limit_video_size,
-                    max_width,
-                    max_height,
+                    max_dimensions: max_width.zip(max_height),
+                    max_fps,
+                    noise_reduction,
+                    noise_reduction_strength,
+                    custom_ffmpeg_command,
+                    hardware_encoder: HardwareEncoder::None, // TODO  - missing hardware encoder
                 });
                 tool.fix_items(stop_flag, Some(progress_sender), fix_params);
             }

@@ -1,3 +1,131 @@
+## Version 12.0.2 - 09.09.2026r
+
+### Core
+- Surfaced rollback rename failures in `make_hard_link`/`make_file_symlink` instead of silently ignoring them - [#1995](https://github.com/qarmin/czkawka/pull/1995)
+- Switched the XDG portal trash implementation to `async-io`, avoiding a Tokio runtime requirement alongside Slint's async-io backend - [#2025](https://github.com/qarmin/czkawka/pull/2025)
+- Fixed the AVIF license metadata - [#2060](https://github.com/qarmin/czkawka/pull/2060)
+- Fixed the AVIF tests - [#2061](https://github.com/qarmin/czkawka/pull/2061)
+
+### CLI
+- Rejected non-finite user input (e.g. `NaN`/`inf`) in numeric arguments - [#2038](https://github.com/qarmin/czkawka/pull/2038)
+- Added the ability to start a scan in Krokiet via CLI arguments - [#2069](https://github.com/qarmin/czkawka/pull/2069)
+
+### Krokiet
+- Fixed popup OK/Close button text truncation and centered popups more reasonably - [#2043](https://github.com/qarmin/czkawka/pull/2043)
+
+## Version 12.0.1 - 29.07.2026r
+
+### Core
+- Fixed an issue where console windows appeared on Windows when running FFmpeg internally - [#1989](https://github.com/qarmin/czkawka/pull/1989)
+- Added `BuildRuntimeInfo`, a new module that detects compile-time features (HEIF, LibRAW, AVIF) and the runtime availability of FFmpeg and FFprobe at startup - [#1989](https://github.com/qarmin/czkawka/pull/1989)
+
+### Krokiet
+- Added a new "About / Diagnostics" panel to inspect build/runtime features and verify whether specific image files are recognized correctly - [#1989](https://github.com/qarmin/czkawka/pull/1989)
+- Fixed the sort popup not displaying its background - [#2011](https://github.com/qarmin/czkawka/pull/2011)
+- Fixed text overflowing in popups for some languages - [#2011](https://github.com/qarmin/czkawka/pull/2011)
+- Fixed the Video Optimizer optimize confirmation popup content being cropped - [#2011](https://github.com/qarmin/czkawka/pull/2011)
+- Added translations for settings dropdown options - [#2011](https://github.com/qarmin/czkawka/pull/2011)
++ Pinned Slint to version 1.17.0 to avoid a Wayland bug introduced in 1.17.1 that prevented the window size from being restored correctly on startup - [#2011](https://github.com/qarmin/czkawka/pull/2011)
+
+### Cedinia
+- Fixed an incorrect progress bar status - [#1989](https://github.com/qarmin/czkawka/pull/1989)
+- Fixed automatic language detection on first launch - [#1989](https://github.com/qarmin/czkawka/pull/1989)
+- Migrated all raw and unsafe JNI usage (file picker, notifications, Android path setup) to the new `jni-high` crate - [#2011](https://github.com/qarmin/czkawka/pull/2011)
+
+## Version 12.0.0 - 28.06.2026r
+
+### Czkawka GTK Deprecation Notice
+**Version 12.0 is the last released version of Czkawka GTK.** No new binaries will be provided from this point on. All users are encouraged to migrate to Krokiet, the new Slint-based GUI frontend.
+
+The source code remains in the repository and compatibility with `czkawka_core` will be maintained for some time so the application can still be built manually. However, all issues and feature requests specific to Czkawka GTK will be closed, except for critical problems affecting widely used unofficial builds such as Debian or Docker packages.
+
+### Breaking changes
+
+#### Users
+- Due to changes in the broken files mode, which now supports multiple checkers and includes additional checks, the file type is no longer stored in the cache. Existing cache files are incompatible with this version and will be automatically regenerated
+- The prehash method has been updated, so cached hash is no longer valid, so it will be automatically regenerated
+- Similar images cache files are incompatible with this version due to geometric invariance support and will be automatically regenerated
+- Similar videos cache files are incompatible with this version due to the switch to a new visual matching engine and will be automatically regenerated
+- The `--crop-detect` CLI option for similar videos now accepts `true`/`false` instead of `none`/`letterbox`/`motion` - the `motion` mode has been removed
+
+### Core
+- Switched AV1 encoding from the very slow `libaom-av1` to `libsvtav1` - [#1888](https://github.com/qarmin/czkawka/pull/1888)
+- Added a noise reduction option to Video Optimizer mode, which can significantly reduce file size for noisy videos - [#1888](https://github.com/qarmin/czkawka/pull/1888)
+- Added support for custom optimization commands in Video Optimizer mode - [#1888](https://github.com/qarmin/czkawka/pull/1888)
+- Added experimental hardware-accelerated video encoding - [#1900](https://github.com/qarmin/czkawka/pull/1900)
+- Broken files can now be checked using multiple checkers - [#1900](https://github.com/qarmin/czkawka/pull/1900)
+- Checking for broken videos has been split into fast (ffprobe - headers only) and slow (ffmpeg - full decoding) modes - [#1900](https://github.com/qarmin/czkawka/pull/1900)
+- Added the ability to stop checking for hardlinks along with progress tracking of this operation - [#1900](https://github.com/qarmin/czkawka/pull/1900)
+- Added the ability to exclude images/videos with the same resolution - [#1900](https://github.com/qarmin/czkawka/pull/1900)
+- Added the ability to find similar videos by comparing their audio - [#1919](https://github.com/qarmin/czkawka/pull/1919)
+- Empty files mode now allows detection of files containing only non-printable ASCII characters or null bytes (`\0`) - [#1919](https://github.com/qarmin/czkawka/pull/1919)
+- Temporary files mode now allows customization of searched file extensions - [#1919](https://github.com/qarmin/czkawka/pull/1919)
+- Prehash now also hashes the end of files to detect differences earlier - [#1919](https://github.com/qarmin/czkawka/pull/1919)
+- Added support for detecting corruption in Fonts (TTF, OTF, TTC), Markup (JSON, XML, TOML, YAML, SVG), and Archives (7z, gz/tgz, tar, zst, bz2, xz) - [#1919](https://github.com/qarmin/czkawka/pull/1919)
+- Added geometric invariance support for similar images mode, allowing mirrored, flipped, and rotated images to be matched - [#1944](https://github.com/qarmin/czkawka/pull/1944)
+- Fixed a bug where relative symlinks were resolved without considering the parent directory - [#1900](https://github.com/qarmin/czkawka/pull/1900)
+- Fixed a prehash cache bypass that caused full hash computation on some files during a second scan - [#1907](https://github.com/qarmin/czkawka/pull/1907)
+- Extended integration tests, to prevent regressions in the future - [#1919](https://github.com/qarmin/czkawka/pull/1919)
+- Fixed unstable prehash when the `read` syscall returned fewer bytes than requested - [#1948](https://github.com/qarmin/czkawka/pull/1948)
+- Switched visual video duplicate detection engine from `vid_dup_finder_lib` to `similario_core`, adding configurable window count, duration tolerance, and subclip detection - [#1948](https://github.com/qarmin/czkawka/pull/1948)
+- Fixed a bug where similar videos were not deleted when using reference-folder mode - [#1948](https://github.com/qarmin/czkawka/pull/1948)
+- Replaced `nom-exif` with `little_exif` for reading EXIF orientation data - [#1948](https://github.com/qarmin/czkawka/pull/1948)
+- Fixed reversed logic of hiding hardlinks in similar images/videos modes - [#1952](https://github.com/qarmin/czkawka/pull/1952)
+- Added a `$TRASH` excluded-items preset (alongside the existing `DEFAULT`) to exclude common Trash/Recycle Bin paths from scans - [#1962](https://github.com/qarmin/czkawka/pull/1962)
+- Reworked internal progress stage tracking, to unify progress calculations across all backends - [#1962](https://github.com/qarmin/czkawka/pull/1962)
+
+### CLI
+
+### GTK GUI
+- Fixed a crash when using the sort button - [#1837](https://github.com/qarmin/czkawka/pull/1837)
+
+### Krokiet
+- Added separate buttons for moving files to trash and permanently deleting them - [#1900](https://github.com/qarmin/czkawka/pull/1900)
+- Added a new custom selection popup - [#1809](https://github.com/qarmin/czkawka/pull/1809)
+- Added an image comparison tool to detect visual differences between similar images - [#1888](https://github.com/qarmin/czkawka/pull/1888)
+- Added a context menu (right-click) - [#1888](https://github.com/qarmin/czkawka/pull/1888)
+- File and folder selection dialogs no longer blocks the main thread - [#1809](https://github.com/qarmin/czkawka/pull/1809)
+- Fixed an issue where thumbnail generation settings were not respected in Similar Videos mode - [#1809](https://github.com/qarmin/czkawka/pull/1809)
+- Added notification support - [#1837](https://github.com/qarmin/czkawka/pull/1837)
+- The femtovg backend no longer produces blurry fonts - [#1900](https://github.com/qarmin/czkawka/pull/1900)
+- Changed default selection behavior from "select one item" to "select all except one item" - [#1913](https://github.com/qarmin/czkawka/pull/1913)
+- Added the ability to configure which selection buttons are visible in the UI - [#1913](https://github.com/qarmin/czkawka/pull/1913)
+- Added invert selection within groups - [#1915](https://github.com/qarmin/czkawka/pull/1915)
+- Fixed shortest/longest path selection modes, which previously compared only paths without file names - [#1919](https://github.com/qarmin/czkawka/pull/1919)
+- Ability to restore save/restore data in custom popup - [#1919](https://github.com/qarmin/czkawka/pull/1919)
+- Added "Rename on conflict" option to the move/copy popup to automatically rename files instead of skipping them - [#1948](https://github.com/qarmin/czkawka/pull/1948)
+- Added the ability to rename items - [#1962](https://github.com/qarmin/czkawka/pull/1962)
+
+### Cedinia
+- Initial experimental release of Cedinia, a new Android app with touch support - [#1821](https://github.com/qarmin/czkawka/pull/1821)
+
+### Prebuilt binaries
+- Linux prebuilt binaries now include AVIF support (requires `libavif` and `libdav1d`)
+- Windows ZIP package now includes Krokiet binaries and a README to simplify migration to the new frontend
+- Krokiet binaries for all backends are now packaged in ZIP files, with additional scripts to launch them with a selected backend
+- Mac Intel binaries are no longer provided due to very long build times on GitHub CI
+- Added installation scripts (`misc/install_scripts/`) for Linux (apt/dnf/pacman/zypper), macOS (Homebrew), and Windows (winget)
+
+## Version 11.0.1 - 20.02.2026r
+### Core
+- Fixed issue with excluded folders not working on Windows - [#1808](https://github.com/qarmin/czkawka/pull/1808)
+
+### GTK GUI
+- Added missing Duration column to the similar videos tab, fixing a panic that occurred after video analysis - [#1793](https://github.com/qarmin/czkawka/pull/1793)
+- Removed warning log message shown for non-existing excluded directories - [#1795](https://github.com/qarmin/czkawka/pull/1795)
+- Fixed panic occurring when double-clicking a folder from the included or excluded directories list - [#1799](https://github.com/qarmin/czkawka/pull/1799)
+- Updated to stable gtk4-rs 0.11 - [#1808](https://github.com/qarmin/czkawka/pull/1808)
+
+### Krokiet
+- Increased default maximum file size limit - [#1808](https://github.com/qarmin/czkawka/pull/1808)
+
+## Prebuilt binaries
+- Added new Krokiet wgpu binaries
+- Added new all-in-one Krokiet binaries with all backends included
+
+## CI
+- Added Windows CI job running `cargo test`
+
 ## Version 11.0.0 - 14.02.2026r
 
 ### Breaking changes
@@ -139,11 +267,11 @@
 - Improved appearance of bottom directories panel - [#1569](https://github.com/qarmin/czkawka/pull/1569)
 - Some buttons, are disabled, when there is no files selected - [#1586](https://github.com/qarmin/czkawka/pull/1586)
 - Added info about the number of items selected to delete - [#1589](https://github.com/qarmin/czkawka/pull/1589)
-- Limit image preview to max 1024 width/height, to speedup preview loading and fixing crash in software renderer - [#1590](https://github.com/qarmin/czkawka/pull/1590) 
+- Limit image preview to max 1024 width/height, to speedup preview loading and fixing crash in software renderer - [#1590](https://github.com/qarmin/czkawka/pull/1590)
 
 ### External
 - There is a new unofficial Tauri-based frontend for Czkawka - [Czkawka Tauri](https://github.com/shixinhuang99/czkawka-tauri)
-- Czkawka 8.0.0 is now available in Debian Sid - [Cli](https://packages.debian.org/sid/czkawka-cli)/[Gui Gtk](https://packages.debian.org/sid/czkawka-gui) 
+- Czkawka 8.0.0 is now available in Debian Sid - [Cli](https://packages.debian.org/sid/czkawka-cli)/[Gui Gtk](https://packages.debian.org/sid/czkawka-gui)
 
 ### CI
 - Compilation for 32-bit targets is now checked in CI
@@ -201,7 +329,7 @@
 - Arm linux builds needs at least Ubuntu 24.04
 - Gtk 4.12 is used to build windows gtk gui instead gtk 4.10
 - Dropping support for snap builds - too much time-consuming to maintain and testing(also it is broken currently)
-- Removed native windows build krokiet version - now it is available only cross-compiled version from linux(should not be any difference) 
+- Removed native windows build krokiet version - now it is available only cross-compiled version from linux(should not be any difference)
 
 ## Version 8.0.0 - 11.10.2024r
 

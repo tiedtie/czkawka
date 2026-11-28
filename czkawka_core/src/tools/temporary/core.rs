@@ -10,26 +10,32 @@ use rayon::prelude::*;
 use crate::common::dir_traversal::{common_read_dir, get_modified_time};
 use crate::common::directories::Directories;
 use crate::common::items::ExcludedItems;
-use crate::common::model::{ToolType, WorkContinueStatus};
-use crate::common::progress_data::{CurrentStage, ProgressData};
+use crate::common::model::{CheckingMethod, ToolType, WorkContinueStatus};
+use crate::common::progress_data::{ProgressData, ToolStage};
 use crate::common::progress_stop_handler::{check_if_stop_received, prepare_thread_handler_common};
-use crate::common::tool_data::{CommonData, CommonToolData};
-use crate::tools::temporary::{Info, TEMP_EXTENSIONS, Temporary, TemporaryFileEntry};
+use crate::common::tool_data::CommonToolData;
+use crate::tools::temporary::{Info, Temporary, TemporaryFileEntry, TemporaryParameters};
 
 impl Temporary {
-    pub fn new() -> Self {
+    pub fn new(params: TemporaryParameters) -> Self {
         Self {
             common_data: CommonToolData::new(ToolType::TemporaryFiles),
             information: Info::default(),
             temporary_files: Vec::new(),
+            params,
         }
     }
 
     #[fun_time(message = "check_files", level = "debug")]
     pub(crate) fn check_files(&mut self, stop_flag: &Arc<AtomicBool>, progress_sender: Option<&Sender<ProgressData>>) -> WorkContinueStatus {
+        if self.params.extensions.is_empty() {
+            self.common_data.text_messages.critical = Some("No temporary file extensions defined. Add at least one extension to search for.".to_string());
+            return WorkContinueStatus::Stop;
+        }
+
         let mut folders_to_check: Vec<PathBuf> = self.common_data.directories.included_directories.clone();
 
-        let progress_handler = prepare_thread_handler_common(progress_sender, CurrentStage::CollectingFiles, 0, self.get_test_type(), 0);
+        let progress_handler = prepare_thread_handler_common(progress_sender, ToolStage::CollectingFiles(CheckingMethod::None), 0, 0);
 
         while !folders_to_check.is_empty() {
             if check_if_stop_received(stop_flag) {
@@ -106,7 +112,7 @@ impl Temporary {
         let file_name = entry_data.file_name();
         let file_name_ascii_lowercase = file_name.to_ascii_lowercase();
         let file_name_lowercase = file_name_ascii_lowercase.to_string_lossy();
-        if !TEMP_EXTENSIONS.iter().any(|f| file_name_lowercase.ends_with(f)) {
+        if !self.params.extensions.iter().any(|f| file_name_lowercase.ends_with(f.as_str())) {
             return None;
         }
 
@@ -123,6 +129,7 @@ impl Temporary {
     }
 }
 
+#[cfg_attr(target_family = "windows", expect(clippy::needless_pass_by_ref_mut))]
 pub(crate) fn check_folder_children(
     dir_result: &mut Vec<PathBuf>,
     warnings: &mut Vec<String>,
@@ -136,7 +143,7 @@ pub(crate) fn check_folder_children(
     }
 
     let next_item = entry_data.path();
-    if directories.is_excluded(&next_item) {
+    if directories.is_excluded_dir(&next_item) {
         return;
     }
 

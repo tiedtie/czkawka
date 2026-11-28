@@ -1,25 +1,21 @@
 # Window titles
 window_settings_title = Налаштування
-window_main_title = Czkawka («Гикавка»)
+window_main_title = Czkawka (Гикавка)
 window_progress_title = Сканування
 window_compare_images = Порівняння зображень
 # General
 general_ok_button = Гаразд
 general_close_button = Закрити
 # Krokiet info dialog
-krokiet_info_title = Представляємо Krokiet - Нова версія Czkawka
-krokiet_info_message = 
-        Крокієт – це нова, покращена, швидша та надійніша версія Czkawka GTK GUI!
-
-        Він легше запускається та більш стійкий до змін у системі, оскільки покладається лише на основні бібліотеки, які за замовчуванням доступні на більшості систем.
-
-        Крокієт також приносить функції, яких немає в Czkawka, включаючи мініатюри в режимі порівняння відео, EXIF очищувач, прогрес переміщення/копіювання/видалення файлів або розширені опції сортування.
-
-        Спробуйте його та подивіться на різницю!
-
-        Czkawka продовжуватиме отримувати виправлення помилок та невеликі оновлення від мене, але всі нові функції будуть розроблені виключно для Крокієта, і будь-хто вільний пропонувати нові функції, додавати відсутні режими або розширювати Czkawka далі.
-
-        P.S.: Це повідомлення має з’явитися лише один раз. Якщо воно з’являється знову, встановіть змінну середовища CZKAWKA_DONT_ANNOY_ME на будь-яке не порожнє значення.
+krokiet_info_title = Застереження про занесення
+krokiet_info_message =
+    Останній реліз - це Чкавка GTK 12.0. Без подальших оновлень, функцій і виправлення помилок не заплановано.
+    
+    Більшість функцій від Czkawka GTK доступні в Krokiet, зазвичай у простішому, швидшому та стабільнішій формі. Крокіет також додає нові можливості та покращення, які були неможливі у версії GTK.
+    
+    Якщо ви все ще використовуєте Чкаука GTK, перейдіть на Krokiet повинен бути простим, оскільки він має подібний інтерфейс, менше залежностей і більшу взаємозафункціональну підтримку.
+    
+    PS: Це повідомлення має з'явитися лише один раз. Якщо воно з'являється знову, встановіть змінну середовища CZKA_DONT_ANNOY_ME у будь-яку непусту величину.
 # Main window
 music_title_checkbox = Найменування
 music_artist_checkbox = Виконавець
@@ -43,7 +39,7 @@ same_music_tooltip =
     - Мінімальний час фрагменту, після якого музичні файли можна визначити як схожий
     - Максимальна різниця між двома тестовими фрагментами
     
-    —Що ключові з хороших результатів - знайти розумні комбінації цих параметрів, за умов.
+    -Що ключові з хороших результатів - знайти розумні комбінації цих параметрів, за умов.
     
     Встановлення мінімального часу на 5 сек і максимальна різниця складає 1.0, буде шукати майже однакові фрагменти у файлах.
     Час 20 і максимальна різниця в 6.0, з іншого боку, добре працює для пошуку реміксиксів/живу версії і т. д.
@@ -54,7 +50,7 @@ music_comparison_checkbox_tooltip =
     
     Świędziżłób     ---     Świędziżłób (Remix Lato 2021)
 duplicate_case_sensitive_name = З урахуванням регістру
-duplicate_case_sensitive_name_tooltip = 
+duplicate_case_sensitive_name_tooltip =
     Коли увімкнено, записи групуються, тільки якщо вони повністю збігаються імена з точністю до кожного символу. Наприклад, «ХІТ Дискотека» не збігається з "хіт дискотека".
     
     Коли вимкнено, записи групуються незалежно від того, великі або малі літери використовувалися при написанні. Наприклад, «ХІТ Дискотека», «хіт дискотека», «хІт ДиСкОтЕКа» будуть еквівалентні
@@ -65,19 +61,19 @@ duplicate_mode_hash_combo_box = Хеш
 duplicate_hash_type_tooltip =
     У програмі Czkawka можна використовувати один із трьох алгоритмів хешування:
     
-    Blake3 — криптографічна хеш-функція. Використовується за замовчуванням, оскільки дуже швидка.
+    Blake3 - криптографічна хеш-функція. Використовується за замовчуванням, оскільки дуже швидка.
     
-    CRC32 — проста хеш-функція. Ще швидше, ніж Blake3, але можливі рідкісні колізії хешів різних файлів.
+    CRC32 - проста хеш-функція. Ще швидше, ніж Blake3, але можливі рідкісні колізії хешів різних файлів.
     
-    XXH3 — функція, схожа за продуктивністю і надійністю хеша на Blake3 (але вона не криптографічна), тому її можна використовувати замість Blake3.
+    XXH3 - функція, схожа за продуктивністю і надійністю хеша на Blake3 (але вона не криптографічна), тому її можна використовувати замість Blake3.
 duplicate_check_method_tooltip =
     На цей час Czkawka пропонує три методи пошуку дублікатів:
     
-    Ім'я – шукає файли з однаковими іменами.
+    Ім'я - шукає файли з однаковими іменами.
     
-    Розмір – шукає файли однакового розміру.
+    Розмір - шукає файли однакового розміру.
     
-    Хеш – шукає файли з однаковим вмістом. Цей режим хешує файл, а потім порівнює хеш для пошуку дублікатів. Цей режим є найнадійнішим способом пошуку. Додаток активно використовує кеш, тому друге та подальші сканування одних і тих же даних повинні бути набагато швидшими, ніж перше.
+    Хеш - шукає файли з однаковим вмістом. Цей режим хешує файл, а потім порівнює хеш для пошуку дублікатів. Цей режим є найнадійнішим способом пошуку. Додаток активно використовує кеш, тому друге та подальші сканування одних і тих же даних повинні бути набагато швидшими, ніж перше.
 image_hash_size_tooltip =
     Кожне перевірене зображення видає спеціальний хеш, який можна порівнювати один з одним, і невелика різниця між ними означає, що ці зображення є схожими.
     
@@ -91,7 +87,7 @@ image_resize_filter_tooltip =
     
     Залежно від обраного алгоритму отримане зображення, яке використовується при хешуванні, може виглядати трохи інакше.
     
-    Найшвидший алгоритм з низькою якістю — це метод найближчого сусіда, Nearest. Він увімкнений за замовчуванням, тому при розмірі хешу 16×16 погана якість не помітна.
+    Найшвидший алгоритм з низькою якістю - це метод найближчого сусіда, Nearest. Він увімкнений за замовчуванням, тому при розмірі хешу 16×16 погана якість не помітна.
     
     Якщо розмір хешу 8×8, рекомендується будь-який алгоритм, крім Nearest, щоб краще відрізняти подібні зображення в групах.
 image_hash_alg_tooltip =
@@ -100,6 +96,7 @@ image_hash_alg_tooltip =
     Кожен з них має і сильні і слабкі точки, і іноді може призвести до кращого і іноді гірших результатів для різних зображень.
     
     Таким чином, щоб визначити найкращу для вас, потрібно ручне тестування.
+image_geometric_invariance_tooltip = Також порівнювати дзеркальні/перевернуті та обернені варіанти кожного зображення. Це покращує відповідність, але збільшує час хешування.
 big_files_mode_combobox_tooltip = Дозволяє шукати найменші або найбільші файли
 big_files_mode_label = Перевірені файли
 big_files_mode_smallest_combo_box = Найменший
@@ -139,6 +136,7 @@ main_tree_view_column_codec = Кодек
 main_label_check_method = Метод перевірки
 main_label_hash_type = Тип хешу
 main_label_hash_size = Розмір хешу
+main_label_geometric_invariance = Геометрична інваріант
 main_label_size_bytes = Розмір (байт)
 main_label_min_size = Мін
 main_label_max_size = Макс
@@ -189,14 +187,14 @@ upper_allowed_extensions_tooltip =
     
     Макроси IMAGE, VIDEO, MUSIC, TEXT додають одразу кілька розширень.
     
-    Приклад використання: «.exe, IMAGE, VIDEO, .rar, 7z» — це означає, що будуть скануватися файли зображень (напр. jpg, png), відео (напр. avi, mp4), exe, rar і 7z.
+    Приклад використання: «.exe, IMAGE, VIDEO, .rar, 7z» - це означає, що будуть скануватися файли зображень (напр. jpg, png), відео (напр. avi, mp4), exe, rar і 7z.
 upper_excluded_extensions_tooltip =
     Список вимкнених файлів, які будуть ігноруватися при скануванні.
     
     При використанні дозволених і вимкнених розширень, цей файл має більший пріоритет, тому файл не буде відмітити.
-upper_excluded_items_tooltip = 
-        Виключені елементи повинні містити * wildcard і повинні бути розділені комами.
-        Це повільніше, ніж Excluded Paths, тому використовуйте його обережно.
+upper_excluded_items_tooltip =
+    Виключені елементи повинні містити * wildcard і повинні бути розділені комами.
+    Це повільніше, ніж Excluded Paths, тому використовуйте його обережно.
 upper_excluded_items = Виключені елементи:
 upper_allowed_extensions = Дозволені розширення:
 upper_excluded_extensions = Вимкнені розширення:
@@ -240,7 +238,7 @@ popover_custom_case_sensitive_check_button_tooltip =
 popover_custom_not_all_check_button_tooltip =
     Заборона вибору всіх записів у групі.
     
-    Ця опція включена за замовчуванням, тому що в більшості ситуацій вам не треба видаляти і оригінали, і дублікати — зазвичай залишають хоча б один файл.
+    Ця опція включена за замовчуванням, тому що в більшості ситуацій вам не треба видаляти і оригінали, і дублікати - зазвичай залишають хоча б один файл.
     
     УВАГА. Цей параметр не працює, якщо ви вже вручну вибрали всі результати групи.
 popover_custom_regex_path_label = Шлях
@@ -304,9 +302,34 @@ about_repository_button = Репозиторій
 about_donation_button = Пожертва
 about_instruction_button = Інструкція
 about_translation_button = Переклад
+about_other_apps_button = Інші додатки
+about_other_apps_dialog_title = Інші додатки від qarmin
+about_other_apps_open_source_note = Всі перераховані програми є безкоштовними та з відкритим вихідним кодом.
+about_other_apps_open_button = Відкриті
+about_other_apps_szyszka_desc = Швидке та потужне перейменування файлів.
+about_other_apps_mykrut_desc = Простий швидкий та думка файлового менеджера Linux.
+about_other_apps_dcmki_viewer_desc = Простий глядач DICOM.
+about_other_apps_video_thumbnailer_desc = Обгортка навколо генератора мініатюр відео в Чкавці.
+about_other_apps_space_finder_desc = Простий пошук найбільших файлів у вашій системі.
+about_other_apps_system_info_collector_desc = Збирає використання RAM/CPU з ОС та показує його як графіки.
 # Header
 header_setting_button_tooltip = Відкриває вікно налаштувань.
 header_about_button_tooltip = Відкриває діалогове вікно з інформацією про додаток.
+header_krokiet_button_tooltip = Спробуйте Крокіет - нову і поліпшену версію!
+# Krokiet promo dialog
+krokiet_promo_title = Познайомтеся з Крокетом!
+krokiet_promo_message =
+    Привіт, відважний користувачу Czkawka!
+    
+    Сила явно з вами, але Krokiet - ні. Krokiet - це новіша, швидша, легша та значно привабливіша (якщо програми взагалі можуть бути привабливими) альтернатива для очищення дублікатів.
+    
+    Krokiet включає все, що людям подобалося в Czkawka. Він повністю безкоштовний, має відкритий вихідний код, унікальний і простий інтерфейс (який багато хто хвалив і критикував), пропонує безліч нових функцій, використовує менше залежностей і працює набагато надійніше на різних платформах.
+    
+    І якщо ви якось пропустили, вже існує ще новіша програма, ніж Krokiet - Cedinia, розроблена в основному для пристроїв Android і роботи з сенсорним екраном.
+    
+    Czkawka GTK добре нам служила, але її час сплив.
+krokiet_promo_link_download = Завантажити Крокет/Cedini
+krokiet_promo_link_project = Сторінка проекту
 
 # Settings
 
@@ -436,37 +459,6 @@ compute_found_invalid_symlinks = Знайдено { $number_files } неприп
 compute_found_broken_files = Знарядно { $number_files } пошкоджених файлів за час { $time }
 compute_found_bad_extensions = Знайдено { $number_files } файли з недійсними розширеннями в { $time }
 # Progress window
-progress_scanning_general_file =
-    { $file_number ->
-        [one] Відсканований { $file_number } файл
-       *[other] Відсканований { $file_number } файли
-    }
-progress_scanning_extension_of_files = Перевірено розширення { $file_checked }/{ $all_files } файлу
-progress_scanning_broken_files = Перевірено { $file_checked }/{ $all_files } файл ({ $data_checked }/{ $all_data })
-progress_scanning_video = Створено відео з { $file_checked }/{ $all_files }
-progress_creating_video_thumbnails = Створені мініатюри { $file_checked }/{ $all_files } відео
-progress_scanning_image = Створено зображення { $file_checked }/{ $all_files } ({ $data_checked }/{ $all_data })
-progress_comparing_image_hashes = Порівняо { $file_checked }/{ $all_files } хеш зображення
-progress_scanning_music_tags_end = Порівняті теґи { $file_checked }/{ $all_files } музичний файл
-progress_scanning_music_tags = Read tags of { $file_checked }/{ $all_files } music file
-progress_scanning_music_content_end = Відбиток порівняльного відбитка { $file_checked }/{ $all_files } музичного файлу
-progress_scanning_music_content = Розраховано відбиток пальця { $file_checked }/{ $all_files } музичного файлу ({ $data_checked }/{ $all_data })
-progress_scanning_empty_folders =
-    { $folder_number ->
-        [one] Скановано { $folder_number } папку
-       *[other] Скановано { $folder_number } папки
-    }
-progress_scanning_size = Відсканований розмір файлу { $file_number }
-progress_scanning_size_name = Відскановане ім'я і розмір файлу { $file_number }
-progress_scanning_name = Відскановано ім'я файлу { $file_number }
-progress_analyzed_partial_hash = Проаналізовано частковий хеш { $file_checked }/{ $all_files } файлів ({ $data_checked }/{ $all_data })
-progress_analyzed_full_hash = Проаналізовано повний хеш { $file_checked }/{ $all_files } файлів ({ $data_checked }/{ $all_data })
-progress_prehash_cache_loading = Завантаження цільового кешу
-progress_prehash_cache_saving = Збереження цілковитого кешу
-progress_hash_cache_loading = Завантаження схованки
-progress_hash_cache_saving = Збереження кешу кешу
-progress_cache_loading = Завантаження кешу
-progress_cache_saving = Збереження кешу
 progress_current_stage = Поточний етап: { "  " }
 progress_all_stages = Усі етапи: { "  " }
 # Saving loading 
@@ -474,12 +466,13 @@ saving_loading_saving_success = Збережено конфігурацію в �
 saving_loading_saving_failure = Не вдалося зберегти дані конфігурації у файл { $name }, причина { $reason }.
 saving_loading_reset_configuration = Поточна конфігурація була очищена.
 saving_loading_loading_success = Установки програми коректно завантажені.
+saving_loading_no_config_file = Конфігураційний файл не знайдено, з використанням типових налаштувань.
 saving_loading_failed_to_create_config_file = Не вдалося створити файл налаштувань "{ $path }", причина "{ $reason }".
 saving_loading_failed_to_read_config_file = Неможливо завантажити конфігурацію з «{ $path }», тому що або такого файлу не існує, або це не файл.
 saving_loading_failed_to_read_data_from_file = Не вдалося прочитати дані з файлу "{ $path }", причина "{ $reason }".
 # Other
 selected_all_reference_folders = Неможливо почати пошук, коли всі каталоги встановлені як папки з орієнтирами
-searching_for_data = Пошук даних може зайняти деякий час — будь ласка, зачекайте...
+searching_for_data = Пошук даних може зайняти деякий час - будь ласка, зачекайте...
 text_view_messages = ПОВІДОМЛЕННЯ
 text_view_warnings = ПОПЕРЕДЖЕННЯ
 text_view_errors = ПОМИЛКИ
@@ -497,7 +490,7 @@ delete_items_label = Буде видалено файлів: { $items }.
 delete_items_groups_label = Буде видалено файлів: { $items } (груп: { $groups }).
 hardlink_failed = Не вдалося жорстке посилання { $name } на { $target }, причина { $reason }
 hard_sym_invalid_selection_title_dialog = Невірний вибір у деяких групах
-hard_sym_invalid_selection_label_1 = У деяких групах вибрано лише один запис — вони будуть проігноровані.
+hard_sym_invalid_selection_label_1 = У деяких групах вибрано лише один запис - вони будуть проігноровані.
 hard_sym_invalid_selection_label_2 = Щоб жорстко або символьно зв'язати ці файли, необхідно вибрати щонайменше два результати групи.
 hard_sym_invalid_selection_label_3 = Перший у групі визнаний як оригінал і не буде змінено, але другий та наступні модифіковані.
 hard_sym_link_title_dialog = Підтвердження посилання

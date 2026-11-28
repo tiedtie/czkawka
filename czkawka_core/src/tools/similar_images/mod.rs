@@ -1,6 +1,8 @@
 pub mod core;
 pub mod traits;
 
+pub use core::return_similarity_from_similarity_preset;
+
 #[cfg(test)]
 mod tests;
 
@@ -8,12 +10,12 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use bk_tree::BKTree;
 use hamming_bitwise_fast::hamming_bitwise_fast;
 use image_hasher::{FilterType, HashAlg};
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
+use crate::common::bk_tree::BKTree;
 use crate::common::model::FileEntry;
 use crate::common::tool_data::CommonToolData;
 use crate::common::traits::ResultEntry;
@@ -35,7 +37,7 @@ pub struct ImagesEntry {
     pub width: u32,
     pub height: u32,
     pub modified_date: u64,
-    pub hash: ImHash,
+    pub hashes: Vec<ImHash>,
     pub difference: u32,
 }
 
@@ -59,8 +61,25 @@ impl FileEntry {
 
             width: 0,
             height: 0,
-            hash: Vec::new(),
+            hashes: Vec::new(),
             difference: 0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GeometricInvariance {
+    Off,
+    MirrorFlip,
+    MirrorFlipRotate90,
+}
+
+impl GeometricInvariance {
+    pub const fn as_cache_tag(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::MirrorFlip => "mirror_flip",
+            Self::MirrorFlipRotate90 => "mirror_flip_rotate90",
         }
     }
 }
@@ -79,13 +98,18 @@ pub enum SimilarityPreset {
 
 struct Hamming;
 
-impl bk_tree::Metric<ImHash> for Hamming {
+impl crate::common::bk_tree::Metric<ImHash> for Hamming {
     fn distance(&self, a: &ImHash, b: &ImHash) -> u32 {
         hamming_bitwise_fast(a, b)
     }
 
-    fn threshold_distance(&self, a: &ImHash, b: &ImHash, _threshold: u32) -> Option<u32> {
-        Some(self.distance(a, b))
+    // Returning None when distance exceeds the threshold lets BKTree::find skip
+    // the entire subtree under this node (see bk_tree::Find::next). The
+    // distance itself is still computed in full because hamming_bitwise_fast is
+    // already very fast - a chunked early-exit was measurably slower.
+    fn threshold_distance(&self, a: &ImHash, b: &ImHash, threshold: u32) -> Option<u32> {
+        let d = hamming_bitwise_fast(a, b);
+        if d > threshold { None } else { Some(d) }
     }
 }
 
@@ -96,10 +120,20 @@ pub struct SimilarImagesParameters {
     pub hash_alg: HashAlg,
     pub image_filter: FilterType,
     pub exclude_images_with_same_size: bool,
+    pub exclude_images_with_same_resolution: bool,
+    pub geometric_invariance: GeometricInvariance,
 }
 
 impl SimilarImagesParameters {
-    pub fn new(max_difference: u32, hash_size: u8, hash_alg: HashAlg, image_filter: FilterType, exclude_images_with_same_size: bool) -> Self {
+    pub fn new(
+        max_difference: u32,
+        hash_size: u8,
+        hash_alg: HashAlg,
+        image_filter: FilterType,
+        exclude_images_with_same_size: bool,
+        exclude_images_with_same_resolution: bool,
+        geometric_invariance: GeometricInvariance,
+    ) -> Self {
         assert!([8, 16, 32, 64].contains(&hash_size));
         Self {
             max_difference,
@@ -107,6 +141,8 @@ impl SimilarImagesParameters {
             hash_alg,
             image_filter,
             exclude_images_with_same_size,
+            exclude_images_with_same_resolution,
+            geometric_invariance,
         }
     }
 }
