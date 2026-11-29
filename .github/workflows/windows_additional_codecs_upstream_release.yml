@@ -114,65 +114,39 @@ jobs:
         run: |
           rustup default 1.94.1
 
-      - name: Setup vcpkg
+      - name: Build Krokiet (HEIF+AVIF+RAW)
         shell: pwsh
         run: |
-          choco install -y pkgconfiglite
-          git clone https://github.com/microsoft/vcpkg "$env:GITHUB_WORKSPACE\vcpkg"
-          & "$env:GITHUB_WORKSPACE\vcpkg\bootstrap-vcpkg.bat"
-          & "$env:GITHUB_WORKSPACE\vcpkg\vcpkg.exe" install libheif:x64-windows libraw:x64-windows libavif:x64-windows dav1d:x64-windows
+          cargo build --release --package krokiet --bin krokiet --no-default-features --features "winit_femtovg,winit_software,femtovg_wgpu,vello"
 
-          "VCPKG_ROOT=$env:GITHUB_WORKSPACE\vcpkg" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "PKG_CONFIG_PATH=$env:GITHUB_WORKSPACE\vcpkg\installed\x64-windows\lib\pkgconfig;$env:GITHUB_WORKSPACE\vcpkg\installed\x64-windows\share\pkgconfig" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-
-      - name: Work around yanked lofty 0.23 (if needed)
+      - name: Package Windows backends
         shell: pwsh
-        run: |
-          $patched = 0
-          $tomlPath = "czkawka_core/Cargo.toml"
-          if (Test-Path $tomlPath) {
-            $text = Get-Content $tomlPath -Raw
-            if ($text -match 'lofty\s*=\s*"0\.23"') {
-              Write-Host "Patching ${tomlPath}: lofty 0.23 -> 0.24"
-              $text = $text -replace 'lofty\s*=\s*"0\.23"', 'lofty = "0.24"'
-              Set-Content -Path $tomlPath -Value $text -Encoding utf8
-              cargo update -p lofty
-              $patched = 1
-            }
-          }
-          "LOFTY_PATCHED=$patched" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-
-      - name: Build Krokiet (heif+libraw+libavif)
-        shell: pwsh
-        env:
-          VCPKG_ROOT: ${{ github.workspace }}\vcpkg
-          VCPKGRS_DYNAMIC: "1"
-          VCPKGRS_TRIPLET: x64-windows
-          VCPKG_DEFAULT_TRIPLET: x64-windows
-        run: |
-          $env:PKG_CONFIG_PATH = "$env:GITHUB_WORKSPACE\vcpkg\installed\x64-windows\lib\pkgconfig;$env:GITHUB_WORKSPACE\vcpkg\installed\x64-windows\share\pkgconfig"
-          # libraw headers default to __declspec(dllimport) on MSVC; when building LibRaw from source we must disable that.
-          $env:CL = "$env:CL /DLIBRAW_NODLL /EHsc"
-          cargo build --release --bin krokiet --no-default-features --features "winit_femtovg,winit_skia_opengl,winit_skia_vulkan,winit_software,femtovg_wgpu,heif,libraw,libavif"
-
-      - name: Package (bundle vcpkg DLLs)
-        shell: pwsh
-        env:
-          VCPKG_ROOT: ${{ github.workspace }}\vcpkg
         run: |
           $upstreamTag = "${{ needs.resolve-upstream.outputs.upstream_tag }}"
           $safeTag = $upstreamTag -replace '[^A-Za-z0-9._-]', '_'
 
           $zip = "windows_krokiet_additional_codecs_${safeTag}.zip"
-          pwsh misc/pack_all_backends.ps1 -Binary target/release/krokiet.exe -OutputZip $zip
+          $pkgDir = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
+          New-Item -ItemType Directory -Path $pkgDir | Out-Null
+          try {
+            Copy-Item target/release/krokiet.exe (Join-Path $pkgDir "krokiet.exe")
 
-          $pkgDir = Join-Path $env:TEMP ([System.IO.Path]::GetRandomFileName())
-          New-Item -ItemType Directory -Force $pkgDir | Out-Null
-          Expand-Archive -Path $zip -DestinationPath $pkgDir -Force
+            $backends = [ordered]@{
+              winit_femtovg = "winit-femtovg"
+              femtovg_wgpu = "femtovg-wgpu"
+              vello = "vello"
+              winit_software = "winit-software"
+            }
+            foreach ($backend in $backends.GetEnumerator()) {
+              $launcher = "@echo off`r`nset SLINT_BACKEND=$($backend.Value)`r`n`"%~dp0krokiet.exe`" %*`r`n"
+              $launcherPath = Join-Path $pkgDir "krokiet_$($backend.Key).bat"
+              [System.IO.File]::WriteAllText($launcherPath, $launcher, [System.Text.Encoding]::ASCII)
+            }
 
-          Copy-Item "$env:VCPKG_ROOT\installed\x64-windows\bin\*.dll" $pkgDir -Force
-          Compress-Archive -Path (Join-Path $pkgDir "*") -DestinationPath $zip -Force
-          Remove-Item -Recurse -Force $pkgDir
+            Compress-Archive -Path (Join-Path $pkgDir "*") -DestinationPath $zip -Force
+          } finally {
+            Remove-Item -LiteralPath $pkgDir -Recurse -Force
+          }
 
           "ZIP_NAME=$zip" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
@@ -189,10 +163,10 @@ jobs:
             - Upstream release: ${{ needs.resolve-upstream.outputs.upstream_url }}
             - Upstream tag: ${{ needs.resolve-upstream.outputs.upstream_tag }}
             - Source commit: ${{ env.SOURCE_SHA }}
-            - Patched yanked lofty (0.23 -> 0.24): ${{ env.LOFTY_PATCHED }}
 
             Notes:
             - This build is compiled from the current repository at the workflow run ref.
+            - HEIF/HEIC, AVIF, and RAW decoding are provided by czkawka_core's bundled Rust decoders.
             - Upstream release information identifies the version this build targets.
             - The release tag in this fork is used only to publish the Windows codecs artifact.
           files: |
