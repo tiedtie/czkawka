@@ -34,7 +34,7 @@ jobs:
     steps:
       - name: Resolve latest upstream release
         id: meta
-        uses: actions/github-script@v7
+        uses: actions/github-script@v8
         with:
           script: |
             const upstreamRepo = ('${{ github.event.inputs.upstream_repo }}' || 'qarmin/czkawka').trim();
@@ -94,21 +94,21 @@ jobs:
     runs-on: windows-2022
 
     steps:
-      - name: Checkout upstream source (release tag)
+      - name: Checkout current repository source
         uses: actions/checkout@v6
         with:
-          repository: ${{ needs.resolve-upstream.outputs.upstream_repo }}
-          ref: ${{ needs.resolve-upstream.outputs.upstream_tag }}
+          repository: ${{ github.repository }}
+          ref: ${{ github.ref }}
           fetch-depth: 1
 
       - name: Enable long paths for Git
         shell: pwsh
         run: git config --global core.longpaths true
 
-      - name: Capture upstream commit SHA
+      - name: Capture source commit SHA
         shell: pwsh
         run: |
-          "UPSTREAM_SHA=$(git rev-parse HEAD)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "SOURCE_SHA=$(git rev-parse HEAD)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Setup Rust
         run: |
@@ -188,11 +188,12 @@ jobs:
             - Upstream: ${{ needs.resolve-upstream.outputs.upstream_repo }}
             - Upstream release: ${{ needs.resolve-upstream.outputs.upstream_url }}
             - Upstream tag: ${{ needs.resolve-upstream.outputs.upstream_tag }}
-            - Upstream commit: ${{ env.UPSTREAM_SHA }}
+            - Source commit: ${{ env.SOURCE_SHA }}
             - Patched yanked lofty (0.23 -> 0.24): ${{ env.LOFTY_PATCHED }}
 
             Notes:
-            - This build is compiled from the upstream release tag source.
+            - This build is compiled from the current repository at the workflow run ref.
+            - Upstream release information identifies the version this build targets.
             - The release tag in this fork is used only to publish the Windows codecs artifact.
           files: |
             ${{ env.ZIP_NAME }}
