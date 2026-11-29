@@ -91,7 +91,7 @@ jobs:
     name: Build + publish additional codecs
     needs: resolve-upstream
     if: ${{ needs.resolve-upstream.outputs.should_build == '1' }}
-    runs-on: windows-latest
+    runs-on: windows-2022
 
     steps:
       - name: Checkout upstream source (release tag)
@@ -100,6 +100,10 @@ jobs:
           repository: ${{ needs.resolve-upstream.outputs.upstream_repo }}
           ref: ${{ needs.resolve-upstream.outputs.upstream_tag }}
           fetch-depth: 1
+
+      - name: Enable long paths for Git
+        shell: pwsh
+        run: git config --global core.longpaths true
 
       - name: Capture upstream commit SHA
         shell: pwsh
